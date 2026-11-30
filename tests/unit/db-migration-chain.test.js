@@ -57,7 +57,7 @@ describe("Schema migrations", () => {
     expect(parseInt(row.value, 10)).toBe(latestVersion());
 
     const settings = db2.get(`SELECT data FROM settings WHERE id=1`);
-    expect(JSON.parse(settings.data)).toEqual({ foo: "bar" });
+    expect(JSON.parse(settings.data)).toEqual({ foo: "bar", enableObservability: true });
   });
 
   it("fresh DB + legacy db.json → imports data automatically", async () => {

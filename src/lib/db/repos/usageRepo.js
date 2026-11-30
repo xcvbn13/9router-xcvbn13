@@ -86,10 +86,10 @@ function aggregateEntryToDay(day, entry) {
   }
 
   const apiKeyVal = entry.apiKeyId || (entry.apiKey && typeof entry.apiKey === "string" ? entry.apiKey : "local-no-key");
-  const akModelKey = `${apiKeyVal}|${entry.model}|${entry.provider || "unknown"}`;
+  const akModelKey = `${apiKeyVal}|${entry.combo || ""}|${entry.model}|${entry.provider || "unknown"}`;
   addToCounter(day.byApiKey, akModelKey, {
     ...vals,
-    meta: { rawModel: entry.model, provider: entry.provider, apiKeyId: entry.apiKeyId || null, apiKeyMasked: entry.apiKey || null },
+    meta: { rawModel: entry.model, provider: entry.provider, apiKeyId: entry.apiKeyId || null, apiKeyMasked: entry.apiKey || null, combo: entry.combo || null },
   });
 
   const endpoint = entry.endpoint || "Unknown";
@@ -559,8 +559,9 @@ export async function getUsageStats(period = "all") {
         const apiKeyMasked = ak.apiKeyMasked || maskApiKey(legacyRaw);
         const keyName = keyInfo?.name || (apiKeyMasked || "Local (No API Key)");
         const apiKeyKey = apiKeyId || apiKeyMasked || "local-no-key";
+        const combo = ak.combo || null;
         if (!stats.byApiKey[akKey]) {
-          stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel, provider: providerDisplayName, apiKeyId, apiKeyMasked, keyName, apiKeyKey, lastUsed: dateKey };
+          stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel, provider: providerDisplayName, apiKeyId, apiKeyMasked, keyName, apiKeyKey, combo, lastUsed: dateKey };
         }
         stats.byApiKey[akKey].requests += ak.requests || 0;
         stats.byApiKey[akKey].promptTokens += ak.promptTokens || 0;
@@ -632,9 +633,7 @@ export async function getUsageStats(period = "all") {
       }
 
       const apiKeyVal = e.apiKeyId || e.apiKey;
-      const apiKeyKey = apiKeyVal
-        ? `${apiKeyVal}|${e.model}|${e.provider || "unknown"}`
-        : "local-no-key";
+      const apiKeyKey = `${apiKeyVal || "local-no-key"}|${e.combo || ""}|${e.model}|${e.provider || "unknown"}`;
       if (stats.byApiKey[apiKeyKey] && new Date(ts) > new Date(stats.byApiKey[apiKeyKey].lastUsed)) stats.byApiKey[apiKeyKey].lastUsed = ts;
 
       if (e.combo) {
@@ -713,18 +712,19 @@ export async function getUsageStats(period = "all") {
         const keyInfo = r.apiKeyId ? apiKeyById[r.apiKeyId] : null;
         const apiKeyMasked = r.apiKey || null;
         const keyName = keyInfo?.name || (r.apiKeyId ? apiKeyMasked : apiKeyByMask[apiKeyMasked]?.name) || apiKeyMasked || "Unknown Key";
-        const apiKeyKey = `${r.apiKeyId || apiKeyMasked}|${r.model}|${r.provider || "unknown"}`;
+        const apiKeyKey = `${r.apiKeyId || apiKeyMasked}|${r.combo || ""}|${r.model}|${r.provider || "unknown"}`;
         if (!stats.byApiKey[apiKeyKey]) {
-          stats.byApiKey[apiKeyKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyId: r.apiKeyId || null, apiKeyMasked, keyName, apiKeyKey: r.apiKeyId || apiKeyMasked, lastUsed: r.timestamp };
+          stats.byApiKey[apiKeyKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyId: r.apiKeyId || null, apiKeyMasked, keyName, apiKeyKey: r.apiKeyId || apiKeyMasked, combo: r.combo || null, lastUsed: r.timestamp };
         }
         const ake = stats.byApiKey[apiKeyKey];
         ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
         if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
       } else {
-        if (!stats.byApiKey["local-no-key"]) {
-          stats.byApiKey["local-no-key"] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked: null, keyName: "Local (No API Key)", apiKeyKey: "local-no-key", lastUsed: r.timestamp };
+        const localKey = `local-no-key|${r.combo || ""}|${r.model}|${r.provider || "unknown"}`;
+        if (!stats.byApiKey[localKey]) {
+          stats.byApiKey[localKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked: null, keyName: "Local (No API Key)", apiKeyKey: "local-no-key", combo: r.combo || null, lastUsed: r.timestamp };
         }
-        const ake = stats.byApiKey["local-no-key"];
+        const ake = stats.byApiKey[localKey];
         ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
         if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
       }

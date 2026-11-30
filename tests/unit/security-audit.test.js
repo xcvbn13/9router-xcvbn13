@@ -67,7 +67,7 @@ describe("AUDIT-002: API key masking", () => {
       "utf-8"
     );
     // The 24h path should key on apiKeyId (new rows) or the masked key (legacy).
-    expect(source).toContain("${r.apiKeyId || apiKeyMasked}|${r.model}|${r.provider");
+    expect(source).toContain("${r.apiKeyId || apiKeyMasked}|${r.combo || \"\"}|${r.model}|${r.provider");
     // Should NOT use raw r.apiKey in the key
     expect(source).not.toContain("${r.apiKey}|${r.model}|${r.provider");
   });

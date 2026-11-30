@@ -103,13 +103,11 @@ export default function RequestDetailsTab() {
   const [loading, setLoading] = useState(false);
   const [selectedDetail, setSelectedDetail] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [providers, setProviders] = useState([]);
   const [providerNameCache, setProviderNameCache] = useState(null);
   const [combos, setCombos] = useState([]);
   const [apiKeys, setApiKeys] = useState([]);
   const [enabled, setEnabled] = useState(null);
   const [filters, setFilters] = useState({
-    provider: "",
     apiKey: "",
     combo: "",
     status: "",
@@ -119,13 +117,10 @@ export default function RequestDetailsTab() {
 
   const fetchProviders = useCallback(async () => {
     try {
-      const [res, combosRes, keysRes] = await Promise.all([
-        fetch("/api/usage/providers"),
+      const [combosRes, keysRes] = await Promise.all([
         fetch("/api/combos"),
         fetch("/api/keys"),
       ]);
-      const data = await res.json();
-      setProviders(data.providers || []);
       const combosData = await combosRes.json().catch(() => ({}));
       setCombos(combosData.combos || []);
       const keysData = await keysRes.json().catch(() => ({}));
@@ -145,7 +140,6 @@ export default function RequestDetailsTab() {
         page: pagination.page.toString(),
         pageSize: pagination.pageSize.toString()
       });
-      if (filters.provider) params.append("provider", filters.provider);
       if (filters.apiKey) params.append("apiKey", filters.apiKey);
       if (filters.combo) params.append("combo", filters.combo);
       if (filters.status) params.append("status", filters.status);
@@ -187,35 +181,13 @@ export default function RequestDetailsTab() {
   };
 
   const handleClearFilters = () => {
-    setFilters({ provider: "", apiKey: "", combo: "", status: "", startDate: "", endDate: "" });
+    setFilters({ apiKey: "", combo: "", status: "", startDate: "", endDate: "" });
   };
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <Card padding="md">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="flex min-w-0 flex-col gap-2">
-            <label htmlFor="provider-filter" className="text-sm font-medium text-text-main">Provider</label>
-            <select
-              id="provider-filter"
-              value={filters.provider}
-              onChange={(e) => setFilters({ ...filters, provider: e.target.value })}
-              className={cn(
-                "h-9 px-3 rounded-lg border border-black/10 dark:border-white/10 bg-surface",
-                "text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/20",
-                "w-full min-w-0 cursor-pointer"
-              )}
-              style={{ colorScheme: 'auto' }}
-            >
-              <option value="">All Providers</option>
-              {providers.map((provider) => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div className="flex min-w-0 flex-col gap-2">
             <label htmlFor="apikey-filter" className="text-sm font-medium text-text-main">API Key</label>
             <select
@@ -307,7 +279,7 @@ export default function RequestDetailsTab() {
             <Button 
               variant="ghost" 
               onClick={handleClearFilters}
-              disabled={!filters.provider && !filters.apiKey && !filters.combo && !filters.status && !filters.startDate && !filters.endDate}
+              disabled={!filters.apiKey && !filters.combo && !filters.status && !filters.startDate && !filters.endDate}
               className="w-full"
             >
               Clear Filters

@@ -23,6 +23,8 @@ beforeEach(() => {
   adapter.run(`DELETE FROM usageHistory`);
   adapter.run(`DELETE FROM usageDaily`);
   adapter.run(`DELETE FROM apiKeys`);
+  adapter.run(`DELETE FROM settings`);
+  adapter.run(`DELETE FROM requestDetails`);
 });
 
 afterAll(() => {
@@ -40,21 +42,49 @@ describe("usage attribution", () => {
       model: "gpt-4",
       connectionId: "c1",
       apiKey: created.key,
+      combo: "my-combo",
       tokens: { prompt_tokens: 10, completion_tokens: 5 },
       endpoint: "/v1/chat",
       status: "ok",
     });
 
-    const row = adapter.get(`SELECT apiKey, apiKeyId FROM usageHistory LIMIT 1`);
+    const row = adapter.get(`SELECT apiKey, apiKeyId, combo FROM usageHistory LIMIT 1`);
     expect(row.apiKey).not.toBe(created.key);
     expect(row.apiKey).toContain("***");
     expect(row.apiKeyId).toBe(created.id);
+    expect(row.combo).toBe("my-combo");
 
     const stats = await db.getUsageStats("24h");
     const entry = Object.values(stats.byApiKey)[0];
     expect(entry.apiKeyId).toBe(created.id);
     expect(entry.keyName).toBe("Team Key");
     expect(entry.apiKeyMasked).toContain("***");
+    expect(entry.combo).toBe("my-combo");
+  });
+
+  it("request details persist and filter by masked key + combo", async () => {
+    await db.updateSettings({ enableObservability: true, observabilityBatchSize: 1 });
+    const created = await db.createApiKey("Detail Key", "machine-2");
+    await db.saveRequestDetail({
+      id: "d1",
+      provider: "openai",
+      model: "gpt-4",
+      status: "success",
+      apiKey: created.key,
+      combo: "combo-x",
+      tokens: { prompt_tokens: 1 },
+    });
+    await new Promise((r) => setTimeout(r, 150));
+
+    const { maskApiKey } = await import("@/lib/db/helpers/maskKey.js");
+    const stored = adapter.get(`SELECT apiKey, combo FROM requestDetails WHERE id = 'd1'`);
+    expect(stored.apiKey).toBe(maskApiKey(created.key));
+    expect(stored.combo).toBe("combo-x");
+
+    const byKey = await db.getRequestDetails({ apiKey: maskApiKey(created.key) });
+    expect(byKey.details.map((d) => d.id)).toContain("d1");
+    const byCombo = await db.getRequestDetails({ combo: "combo-x" });
+    expect(byCombo.details.map((d) => d.id)).toContain("d1");
   });
 
   it("rolls combo usage up per combo and member model", async () => {
@@ -123,5 +153,13 @@ describe("usage attribution", () => {
     process.env.ENABLE_REQUEST_LOGS = "false";
     const enabled = await db.isObservabilityEnabled();
     expect(enabled).toBe(true);
+  });
+
+  it("migration 003 re-enables a stored enableObservability=false", async () => {
+    adapter.run(`INSERT INTO settings(id, data) VALUES(1, ?)`, [JSON.stringify({ enableObservability: false })]);
+    const migration = (await import("@/lib/db/migrations/003-enable-observability.js")).default;
+    migration.up(adapter);
+    const row = adapter.get(`SELECT data FROM settings WHERE id = 1`);
+    expect(JSON.parse(row.data).enableObservability).toBe(true);
   });
 });

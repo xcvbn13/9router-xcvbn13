@@ -29,7 +29,8 @@ export function scrubUsageKeys(db) {
       const masked = maskApiKey(v.apiKey) || "local-no-key";
       const rawModel = v.rawModel || bucketKey.split("|")[1] || "";
       const provider = v.provider || bucketKey.split("|")[2] || "unknown";
-      const nextKey = `${masked}|${rawModel}|${provider}`;
+      const combo = v.combo || "";
+      const nextKey = `${masked}|${combo}|${rawModel}|${provider}`;
       const { apiKey, ...rest } = v;
       if (!next[nextKey]) next[nextKey] = { ...rest, rawModel, provider };
       else {
