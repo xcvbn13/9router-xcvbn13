@@ -2,14 +2,7 @@ import { EventEmitter } from "events";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { getMeta, setMeta } from "../helpers/metaStore.js";
-
-function maskApiKey(key) {
-  if (!key || typeof key !== "string") return null;
-  const trimmed = key.trim();
-  if (trimmed.length <= 12) return trimmed.charAt(0) + "***";
-  // Keep the tail: keys sharing a machine-id prefix (team keys) must not collide.
-  return trimmed.slice(0, 8) + "***" + trimmed.slice(-4);
-}
+import { maskApiKey } from "../helpers/maskKey.js";
 
 const PENDING_TIMEOUT_MS = 60 * 1000;
 const RING_CAP = 50;
@@ -80,6 +73,8 @@ function aggregateEntryToDay(day, entry) {
   day.byAccount ||= {};
   day.byApiKey ||= {};
   day.byEndpoint ||= {};
+  day.byCombo ||= {};
+  day.byStatus ||= {};
 
   if (entry.provider) addToCounter(day.byProvider, entry.provider, vals);
 
@@ -90,13 +85,24 @@ function aggregateEntryToDay(day, entry) {
     addToCounter(day.byAccount, entry.connectionId, { ...vals, meta: { rawModel: entry.model, provider: entry.provider } });
   }
 
-  const apiKeyVal = entry.apiKey && typeof entry.apiKey === "string" ? entry.apiKey : "local-no-key";
+  const apiKeyVal = entry.apiKeyId || (entry.apiKey && typeof entry.apiKey === "string" ? entry.apiKey : "local-no-key");
   const akModelKey = `${apiKeyVal}|${entry.model}|${entry.provider || "unknown"}`;
-  addToCounter(day.byApiKey, akModelKey, { ...vals, meta: { rawModel: entry.model, provider: entry.provider, apiKey: entry.apiKey || null } });
+  addToCounter(day.byApiKey, akModelKey, {
+    ...vals,
+    meta: { rawModel: entry.model, provider: entry.provider, apiKeyId: entry.apiKeyId || null, apiKeyMasked: entry.apiKey || null },
+  });
 
   const endpoint = entry.endpoint || "Unknown";
   const epKey = `${endpoint}|${entry.model}|${entry.provider || "unknown"}`;
   addToCounter(day.byEndpoint, epKey, { ...vals, meta: { endpoint, rawModel: entry.model, provider: entry.provider } });
+
+  if (entry.combo) {
+    const comboKey = `${entry.combo}|${entry.model}|${entry.provider || "unknown"}`;
+    addToCounter(day.byCombo, comboKey, { ...vals, meta: { combo: entry.combo, rawModel: entry.model, provider: entry.provider } });
+  }
+
+  const status = entry.status || "ok";
+  day.byStatus[status] = (day.byStatus[status] || 0) + 1;
 }
 
 function pushToRing(entry) {
@@ -117,6 +123,27 @@ async function getConnectionMapCached() {
     connCache.ts = Date.now();
   } catch {}
   return connCache.map;
+}
+
+// Raw key → { id, masked }, cached like the connection map. The raw key is
+// only used for the lookup; callers persist `masked` and `id`.
+if (!global._apiKeyRefCache) global._apiKeyRefCache = { map: {}, ts: 0 };
+const apiKeyRefCache = global._apiKeyRefCache;
+
+async function resolveApiKeyRef(rawKey) {
+  if (!rawKey || typeof rawKey !== "string") return null;
+  const key = rawKey.trim();
+  if (!key) return null;
+  if (Date.now() - apiKeyRefCache.ts >= CONN_CACHE_TTL_MS) {
+    try {
+      const { getApiKeys } = await import("./apiKeysRepo.js");
+      const map = {};
+      for (const k of await getApiKeys()) if (k.key) map[k.key.trim()] = { id: k.id, masked: maskApiKey(k.key) };
+      apiKeyRefCache.map = map;
+      apiKeyRefCache.ts = Date.now();
+    } catch {}
+  }
+  return apiKeyRefCache.map[key] || null;
 }
 
 async function ensureRingInitialized() {
@@ -247,6 +274,13 @@ export async function saveRequestUsage(entry) {
     if (!entry.timestamp) entry.timestamp = new Date().toISOString();
     entry.cost = await calculateCost(entry.provider, entry.model, entry.tokens);
 
+    // Never persist the raw key: resolve it to {id, masked} for attribution.
+    if (entry.apiKey) {
+      const ref = await resolveApiKeyRef(entry.apiKey);
+      entry.apiKeyId = ref?.id || null;
+      entry.apiKey = maskApiKey(entry.apiKey);
+    }
+
     const tokens = entry.tokens || {};
     const promptTokens = tokens.prompt_tokens || tokens.input_tokens || 0;
     const completionTokens = tokens.completion_tokens || tokens.output_tokens || 0;
@@ -281,10 +315,11 @@ export async function saveRequestUsage(entry) {
       }
 
       db.run(
-        `INSERT INTO usageHistory(timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, status, tokens, meta) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO usageHistory(timestamp, provider, model, connectionId, apiKey, apiKeyId, combo, endpoint, promptTokens, completionTokens, cost, status, tokens, meta) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           entry.timestamp, entry.provider || null, entry.model || null,
-          entry.connectionId || null, entry.apiKey || null, entry.endpoint || null,
+          entry.connectionId || null, entry.apiKey || null, entry.apiKeyId || null,
+          entry.combo || null, entry.endpoint || null,
           promptTokens, completionTokens, entry.cost || 0, entry.status || "ok",
           stringifyJson(tokens), stringifyJson({}),
         ]
@@ -294,7 +329,7 @@ export async function saveRequestUsage(entry) {
       const row = db.get(`SELECT data FROM usageDaily WHERE dateKey = ?`, [dateKey]);
       const day = row ? parseJson(row.data, {}) : {
         requests: 0, promptTokens: 0, completionTokens: 0, cost: 0,
-        byProvider: {}, byModel: {}, byAccount: {}, byApiKey: {}, byEndpoint: {},
+        byProvider: {}, byModel: {}, byAccount: {}, byApiKey: {}, byEndpoint: {}, byCombo: {}, byStatus: {},
       };
       aggregateEntryToDay(day, entry);
       db.run(`INSERT INTO usageDaily(dateKey, data) VALUES(?, ?) ON CONFLICT(dateKey) DO UPDATE SET data = excluded.data`, [dateKey, stringifyJson(day)]);
@@ -326,11 +361,11 @@ export async function getUsageHistory(filter = {}) {
   if (filter.endDate) { conds.push("timestamp <= ?"); params.push(new Date(filter.endDate).toISOString()); }
 
   const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
-  const rows = db.all(`SELECT timestamp, provider, model, connectionId, apiKey, endpoint, cost, status, tokens FROM usageHistory ${where} ORDER BY id ASC`, params);
+  const rows = db.all(`SELECT timestamp, provider, model, connectionId, apiKey, apiKeyId, combo, endpoint, cost, status, tokens FROM usageHistory ${where} ORDER BY id ASC`, params);
 
   return rows.map((r) => ({
     timestamp: r.timestamp, provider: r.provider, model: r.model,
-    connectionId: r.connectionId, apiKeyMasked: maskApiKey(r.apiKey), endpoint: r.endpoint,
+    connectionId: r.connectionId, apiKeyMasked: r.apiKey, apiKeyId: r.apiKeyId, combo: r.combo, endpoint: r.endpoint,
     cost: r.cost, status: r.status, tokens: parseJson(r.tokens, {}),
   }));
 }
@@ -367,9 +402,17 @@ export async function getUsageStats(period = "all") {
 
   let allApiKeys = [];
   try { allApiKeys = await getApiKeys(); } catch {}
+  // id → name (new rows), raw key → name (pre-scrub legacy rows), mask → name
+  // (rows already scrubbed while the key still exists).
+  const apiKeyById = {};
   const apiKeyMap = {};
+  const apiKeyByMask = {};
   for (const k of allApiKeys) {
-    if (k.key) apiKeyMap[k.key.trim()] = { name: k.name, id: k.id, createdAt: k.createdAt };
+    if (!k.key) continue;
+    const info = { name: k.name, id: k.id, createdAt: k.createdAt };
+    apiKeyById[k.id] = info;
+    apiKeyMap[k.key.trim()] = info;
+    apiKeyByMask[maskApiKey(k.key)] = info;
   }
 
   // recentRequests from live history (last 100 entries enough for 20 deduped)
@@ -399,7 +442,8 @@ export async function getUsageStats(period = "all") {
   const stats = {
     totalRequests: 0,
     totalPromptTokens: 0, totalCompletionTokens: 0, totalCachedTokens: 0, totalCost: 0,
-    byProvider: {}, byModel: {}, byAccount: {}, byApiKey: {}, byEndpoint: {},
+    byProvider: {}, byModel: {}, byAccount: {}, byApiKey: {}, byEndpoint: {}, byCombo: {},
+    byStatus: {},
     last10Minutes: [],
     pending: pendingRequests,
     activeRequests: [],
@@ -508,13 +552,15 @@ export async function getUsageStats(period = "all") {
         const rawModel = ak.rawModel || "";
         const provider = ak.provider || "";
         const providerDisplayName = providerNodeNameMap[provider] || provider;
-        const apiKeyVal = ak.apiKey ? ak.apiKey.trim() : null;
-        const keyInfo = apiKeyVal ? apiKeyMap[apiKeyVal] : null;
-        const apiKeyMasked = maskApiKey(apiKeyVal);
-        const keyName = keyInfo?.name || (apiKeyVal ? (apiKeyMasked || apiKeyVal.slice(0, 8) + "...") : "Local (No API Key)");
-        const apiKeyKey = apiKeyMasked || "local-no-key";
+        // New rows: apiKeyId + masked. Pre-scrub rows: raw key in `apiKey`.
+        const apiKeyId = ak.apiKeyId || null;
+        const legacyRaw = ak.apiKey ? ak.apiKey.trim() : null;
+        const keyInfo = (apiKeyId && apiKeyById[apiKeyId]) || (legacyRaw && apiKeyMap[legacyRaw]) || null;
+        const apiKeyMasked = ak.apiKeyMasked || maskApiKey(legacyRaw);
+        const keyName = keyInfo?.name || (apiKeyMasked || "Local (No API Key)");
+        const apiKeyKey = apiKeyId || apiKeyMasked || "local-no-key";
         if (!stats.byApiKey[akKey]) {
-          stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel, provider: providerDisplayName, apiKeyMasked, keyName, apiKeyKey, lastUsed: dateKey };
+          stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel, provider: providerDisplayName, apiKeyId, apiKeyMasked, keyName, apiKeyKey, lastUsed: dateKey };
         }
         stats.byApiKey[akKey].requests += ak.requests || 0;
         stats.byApiKey[akKey].promptTokens += ak.promptTokens || 0;
@@ -523,6 +569,26 @@ export async function getUsageStats(period = "all") {
         stats.byApiKey[akKey].cost += ak.cost || 0;
         if (dateKey > (stats.byApiKey[akKey].lastUsed || "")) stats.byApiKey[akKey].lastUsed = dateKey;
       }
+
+      for (const [cbKey, cb] of Object.entries(day.byCombo || {})) {
+        const combo = cb.combo || cbKey.split("|")[0] || "Unknown";
+        const rawModel = cb.rawModel || "";
+        const provider = cb.provider || "";
+        if (!stats.byCombo[cbKey]) {
+          stats.byCombo[cbKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, combo, rawModel, provider: providerNodeNameMap[provider] || provider, lastUsed: dateKey };
+        }
+        stats.byCombo[cbKey].requests += cb.requests || 0;
+        stats.byCombo[cbKey].promptTokens += cb.promptTokens || 0;
+        stats.byCombo[cbKey].completionTokens += cb.completionTokens || 0;
+        stats.byCombo[cbKey].cachedTokens += cb.cachedTokens || 0;
+        stats.byCombo[cbKey].cost += cb.cost || 0;
+        if (dateKey > (stats.byCombo[cbKey].lastUsed || "")) stats.byCombo[cbKey].lastUsed = dateKey;
+      }
+
+      for (const [st, count] of Object.entries(day.byStatus || {})) {
+        stats.byStatus[st] = (stats.byStatus[st] || 0) + count;
+      }
+      stats.totalRequests += day.requests || 0;
 
       for (const [epKey, ep] of Object.entries(day.byEndpoint || {})) {
         const endpoint = ep.endpoint || epKey.split("|")[0] || "Unknown";
@@ -551,7 +617,7 @@ export async function getUsageStats(period = "all") {
       Date.now() - OVERLAY_WINDOW_MS
     );
     const histRows = db.all(
-      `SELECT timestamp, provider, model, connectionId, apiKey, endpoint FROM usageHistory WHERE timestamp >= ?`,
+      `SELECT timestamp, provider, model, connectionId, apiKey, apiKeyId, combo, endpoint FROM usageHistory WHERE timestamp >= ?`,
       [new Date(overlayCutoff).toISOString()]
     );
     for (const e of histRows) {
@@ -565,10 +631,16 @@ export async function getUsageStats(period = "all") {
         if (stats.byAccount[accountKey] && new Date(ts) > new Date(stats.byAccount[accountKey].lastUsed)) stats.byAccount[accountKey].lastUsed = ts;
       }
 
-      const apiKeyKey = (e.apiKey && typeof e.apiKey === "string")
-        ? `${e.apiKey}|${e.model}|${e.provider || "unknown"}`
+      const apiKeyVal = e.apiKeyId || e.apiKey;
+      const apiKeyKey = apiKeyVal
+        ? `${apiKeyVal}|${e.model}|${e.provider || "unknown"}`
         : "local-no-key";
       if (stats.byApiKey[apiKeyKey] && new Date(ts) > new Date(stats.byApiKey[apiKeyKey].lastUsed)) stats.byApiKey[apiKeyKey].lastUsed = ts;
+
+      if (e.combo) {
+        const comboKey = `${e.combo}|${e.model}|${e.provider || "unknown"}`;
+        if (stats.byCombo[comboKey] && new Date(ts) > new Date(stats.byCombo[comboKey].lastUsed)) stats.byCombo[comboKey].lastUsed = ts;
+      }
 
       const endpoint = e.endpoint || "Unknown";
       const endpointKey = `${endpoint}|${e.model}|${e.provider || "unknown"}`;
@@ -585,7 +657,7 @@ export async function getUsageStats(period = "all") {
       cutoff = new Date(Date.now() - PERIOD_MS["24h"]).toISOString();
     }
     const filtered = db.all(
-      `SELECT timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, tokens FROM usageHistory WHERE timestamp >= ?`,
+      `SELECT timestamp, provider, model, connectionId, apiKey, apiKeyId, combo, endpoint, status, promptTokens, completionTokens, cost, tokens FROM usageHistory WHERE timestamp >= ?`,
       [cutoff]
     );
 
@@ -601,6 +673,9 @@ export async function getUsageStats(period = "all") {
       stats.totalCompletionTokens += completionTokens;
       stats.totalCachedTokens += cachedTokens;
       stats.totalCost += entryCost;
+      stats.totalRequests++;
+      const statusKey = r.status || "ok";
+      stats.byStatus[statusKey] = (stats.byStatus[statusKey] || 0) + 1;
 
       if (!stats.byProvider[r.provider]) stats.byProvider[r.provider] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 };
       stats.byProvider[r.provider].requests++;
@@ -634,18 +709,15 @@ export async function getUsageStats(period = "all") {
         if (new Date(r.timestamp) > new Date(stats.byAccount[accountKey].lastUsed)) stats.byAccount[accountKey].lastUsed = r.timestamp;
       }
 
-      if (r.apiKey && typeof r.apiKey === "string") {
-        const apiKeyVal = r.apiKey.trim();
-        const keyInfo = apiKeyMap[apiKeyVal];
-        const apiKeyMasked = maskApiKey(apiKeyVal);
-        const keyName = keyInfo?.name || apiKeyMasked || r.apiKey.slice(0, 8) + "...";
-        // Key by the FULL api key (same as the daily rollup + lastUsed overlay)
-        // — masking here collided all keys sharing a prefix into one bucket.
-        const akKey = `${r.apiKey}|${r.model}|${r.provider || "unknown"}`;
-        if (!stats.byApiKey[akKey]) {
-          stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked, keyName, apiKeyKey: apiKeyMasked, lastUsed: r.timestamp };
+      if (r.apiKeyId || (r.apiKey && typeof r.apiKey === "string")) {
+        const keyInfo = r.apiKeyId ? apiKeyById[r.apiKeyId] : null;
+        const apiKeyMasked = r.apiKey || null;
+        const keyName = keyInfo?.name || (r.apiKeyId ? apiKeyMasked : apiKeyByMask[apiKeyMasked]?.name) || apiKeyMasked || "Unknown Key";
+        const apiKeyKey = `${r.apiKeyId || apiKeyMasked}|${r.model}|${r.provider || "unknown"}`;
+        if (!stats.byApiKey[apiKeyKey]) {
+          stats.byApiKey[apiKeyKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyId: r.apiKeyId || null, apiKeyMasked, keyName, apiKeyKey: r.apiKeyId || apiKeyMasked, lastUsed: r.timestamp };
         }
-        const ake = stats.byApiKey[akKey];
+        const ake = stats.byApiKey[apiKeyKey];
         ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
         if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
       } else {
@@ -665,10 +737,53 @@ export async function getUsageStats(period = "all") {
       const epe = stats.byEndpoint[epKey];
       epe.requests++; epe.promptTokens += promptTokens; epe.completionTokens += completionTokens; epe.cachedTokens += cachedTokens; epe.cost += entryCost;
       if (new Date(r.timestamp) > new Date(epe.lastUsed)) epe.lastUsed = r.timestamp;
+
+      if (r.combo) {
+        const comboKey = `${r.combo}|${r.model}|${r.provider || "unknown"}`;
+        if (!stats.byCombo[comboKey]) {
+          stats.byCombo[comboKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, combo: r.combo, rawModel: r.model, provider: providerDisplayName, lastUsed: r.timestamp };
+        }
+        const cbe = stats.byCombo[comboKey];
+        cbe.requests++; cbe.promptTokens += promptTokens; cbe.completionTokens += completionTokens; cbe.cachedTokens += cachedTokens; cbe.cost += entryCost;
+        if (new Date(r.timestamp) > new Date(cbe.lastUsed)) cbe.lastUsed = r.timestamp;
+      }
     }
   }
 
-  stats.totalRequests = Object.values(stats.byProvider).reduce((sum, p) => sum + (p.requests || 0), 0);
+  stats.errorRequests = Object.entries(stats.byStatus).reduce(
+    (sum, [st, n]) => sum + (/^(ok|success)$/i.test(st) ? 0 : n), 0
+  );
+  stats.successRequests = Object.entries(stats.byStatus).reduce(
+    (sum, [st, n]) => sum + (/^(ok|success)$/i.test(st) ? n : 0), 0
+  );
+  stats.cacheHitRate = stats.totalPromptTokens > 0 ? stats.totalCachedTokens / stats.totalPromptTokens : 0;
+
+  // Latency lives only in requestDetails (JSON blob). Bounded scan: last 2000
+  // rows inside the period. ponytail: JSON parse per row; promote latency to
+  // columns if this ever shows up in profiles.
+  try {
+    const cutoffMs = period === "today"
+      ? (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })()
+      : period === "24h" ? Date.now() - PERIOD_MS["24h"]
+      : { "7d": 7, "30d": 30, "60d": 60 }[period] ? Date.now() - { "7d": 7, "30d": 30, "60d": 60 }[period] * 86400000
+      : 0;
+    const latRows = db.all(
+      `SELECT data FROM requestDetails WHERE timestamp >= ? ORDER BY timestamp DESC LIMIT 2000`,
+      [new Date(cutoffMs).toISOString()]
+    );
+    let ttftSum = 0, totalSum = 0, samples = 0;
+    for (const row of latRows) {
+      const d = parseJson(row.data, {});
+      const ttft = d?.latency?.ttft || 0;
+      const total = d?.latency?.total || 0;
+      if (total <= 0) continue;
+      ttftSum += ttft; totalSum += total; samples++;
+    }
+    stats.latency = { avgTtft: samples ? Math.round(ttftSum / samples) : 0, avgTotal: samples ? Math.round(totalSum / samples) : 0, samples };
+  } catch {
+    stats.latency = { avgTtft: 0, avgTotal: 0, samples: 0 };
+  }
+
   return stats;
 }
 

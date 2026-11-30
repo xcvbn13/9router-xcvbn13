@@ -10,12 +10,26 @@ const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // AUDIT-002 (#1962): API key masking in usage stats
 // ============================================================
 describe("AUDIT-002: API key masking", () => {
-  it("source should contain maskApiKey function", () => {
+  it("maskApiKey lives in the shared helper and is used by usageRepo", () => {
+    const helper = fs.readFileSync(
+      path.resolve(REPO_ROOT, "src/lib/db/helpers/maskKey.js"),
+      "utf-8"
+    );
+    expect(helper).toContain("function maskApiKey");
     const source = fs.readFileSync(
       path.resolve(REPO_ROOT, "src/lib/db/repos/usageRepo.js"),
       "utf-8"
     );
-    expect(source).toContain("function maskApiKey");
+    expect(source).toContain('maskApiKey } from "../helpers/maskKey.js"');
+  });
+
+  it("saveRequestUsage never persists the raw key", () => {
+    const source = fs.readFileSync(
+      path.resolve(REPO_ROOT, "src/lib/db/repos/usageRepo.js"),
+      "utf-8"
+    );
+    // The raw key must be masked before the INSERT binds it.
+    expect(source).toContain("entry.apiKey = maskApiKey(entry.apiKey)");
   });
 
   it("getUsageHistory should use apiKeyMasked instead of apiKey", () => {
@@ -23,10 +37,8 @@ describe("AUDIT-002: API key masking", () => {
       path.resolve(REPO_ROOT, "src/lib/db/repos/usageRepo.js"),
       "utf-8"
     );
-    // The REST response should use apiKeyMasked
-    expect(source).toContain("apiKeyMasked: maskApiKey(r.apiKey)");
-    // The return mapping in getUsageHistory should not have raw apiKey
-    // (The internal ring buffer still uses apiKey: r.apiKey for internal state - that's fine)
+    // The REST response should use apiKeyMasked; the stored column is already masked.
+    expect(source).toContain("apiKeyMasked: r.apiKey");
     const historyReturn = source.match(/return rows\.map\(\(r\)\s*=>\s*\(\{[\s\S]*?\}\)\);/);
     expect(historyReturn).not.toBeNull();
     expect(historyReturn[0]).toContain("apiKeyMasked");
@@ -40,25 +52,22 @@ describe("AUDIT-002: API key masking", () => {
     );
     // Both code paths (daily summary + 24h live) should use apiKeyMasked
     const maskedCount = (source.match(/apiKeyMasked/g) || []).length;
-    expect(maskedCount).toBeGreaterThanOrEqual(4); // function def + 3 usage sites
+    expect(maskedCount).toBeGreaterThanOrEqual(3);
 
-    // The byApiKey stats entries should use apiKeyMasked, not raw apiKey
-    // Check the daily summary path
-    const dailyPath = source.match(/stats\.byApiKey\[akKey\] = \{[^}]*apiKeyMasked[^}]*\}/);
+    const dailyPath = source.match(/stats\.byApiKey\[[^\]]*\] = \{[^}]*apiKeyMasked[^}]*\}/);
     expect(dailyPath).not.toBeNull();
-    // Check the 24h live path
-    const livePath = source.match(/stats\.byApiKey\[akKey\] = \{[^}]*apiKeyMasked[^}]*\}/g);
+    const livePath = source.match(/stats\.byApiKey\[[^\]]*\] = \{[^}]*apiKeyMasked[^}]*\}/g);
     expect(livePath).not.toBeNull();
     expect(livePath.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("byApiKey object keys should use masked key, not raw key", () => {
+  it("byApiKey object keys should use apiKeyId/masked key, not raw key", () => {
     const source = fs.readFileSync(
       path.resolve(REPO_ROOT, "src/lib/db/repos/usageRepo.js"),
       "utf-8"
     );
-    // The 24h path should use apiKeyMasked in the akKey template
-    expect(source).toContain("${apiKeyMasked}|${r.model}|${r.provider");
+    // The 24h path should key on apiKeyId (new rows) or the masked key (legacy).
+    expect(source).toContain("${r.apiKeyId || apiKeyMasked}|${r.model}|${r.provider");
     // Should NOT use raw r.apiKey in the key
     expect(source).not.toContain("${r.apiKey}|${r.model}|${r.provider");
   });

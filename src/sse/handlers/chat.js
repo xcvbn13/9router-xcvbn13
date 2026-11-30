@@ -122,10 +122,10 @@ export async function handleChat(request, clientRawRequest = null) {
         body,
         models: comboModels,
         handleSingleModel: (b, m, isPanel) => {
-          let cleanRawReq = clientRawRequest;
+          let cleanRawReq = clientRawRequest ? { ...clientRawRequest, comboName: modelStr } : clientRawRequest;
           if (isPanel && clientRawRequest) {
             const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
-            cleanRawReq = { ...clientRawRequest, body: cleanBody };
+            cleanRawReq = { ...clientRawRequest, comboName: modelStr, body: cleanBody };
           }
           return handleSingleModelChat(b, m, cleanRawReq, request, apiKey);
         },
@@ -143,7 +143,7 @@ export async function handleChat(request, clientRawRequest = null) {
       body,
       models: augmentedModels,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+        (b, m) => handleSingleModelChat(b, m, clientRawRequest ? { ...clientRawRequest, comboName: modelStr } : clientRawRequest, request, apiKey),
         adapterAdded
       ),
       log,
@@ -215,10 +215,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
           body,
           models: comboModels,
           handleSingleModel: (b, m, isPanel) => {
-            let cleanRawReq = clientRawRequest;
+            let cleanRawReq = clientRawRequest ? { ...clientRawRequest, comboName: modelStr } : clientRawRequest;
             if (isPanel && clientRawRequest) {
               const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
-              cleanRawReq = { ...clientRawRequest, body: cleanBody };
+              cleanRawReq = { ...clientRawRequest, comboName: modelStr, body: cleanBody };
             }
             return handleSingleModelChat(b, m, cleanRawReq, request, apiKey);
           },
@@ -238,7 +238,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         body,
         models: augmentedModels,
         handleSingleModel: withCapacityAdapterStripping(
-          (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+          (b, m) => handleSingleModelChat(b, m, clientRawRequest ? { ...clientRawRequest, comboName: modelStr } : clientRawRequest, request, apiKey),
           adapterAdded
         ),
         log,

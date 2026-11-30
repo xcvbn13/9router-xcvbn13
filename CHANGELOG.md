@@ -12,6 +12,7 @@
 - **OpenCode Go**: expose the Go System One lane — Jev 1.14, Gemini Decision 1 and GPT 6 Luna Decision on `/inference/go/systemone/v1/systemone`, with the Media Providers card, model probes and host override support.
 
 ## Fixes
+- **Usage**: fix the empty Details tab — `ENABLE_REQUEST_LOGS` no longer overrides the Observability toggle and observability now defaults on; record and surface the API key (id + masked key only, never plaintext) and the combo that served each request; add Usage by Combo, error rate, cache-hit rate and average latency to the dashboard, and scrub plaintext keys from legacy `usageHistory`/`usageDaily` rows on upgrade.
 - **Kiro**: identify as Kiro IDE 1.4.154 on inference, token refresh, model catalog, usage, profile lookup and API-key validation — Kiro's client-version gate rejected the old `kiro-ide/1.0.0` / `KiroIDE-0.10.32` identities with "This version of Kiro is no longer supported" (#5613). All callers now share one identity builder, so they cannot drift apart again.
 - **Antigravity**: correct the model ids and thinking tiers — Carbon, Argon and Hydrogen default to high and Claude 5.5 to medium, Sonnet/Opus 5.5 gain their `max` tiers, the Gemini 4 Neon family is added, and quota lookups, MITM slots and CLI menus follow the new ids.
 - **Antigravity**: align the client identity with the live Hub (2.33.0) and keep the incoming User-Agent shape, so `antigravity/hub/<version>` keeps its `hub/` segment and platform suffix; streaming calls carry `Accept: text/event-stream` again.

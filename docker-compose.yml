@@ -1,6 +1,7 @@
 services:
   9router:
-    image: decolua/9router:latest
+    build: .
+    image: 9router:local
     container_name: 9router
     restart: always
     ports:
@@ -18,7 +19,7 @@ services:
     depends_on:
       - headroom
 
-  headroom:
+  headroom: 
     image: ghcr.io/chopratejas/headroom:latest
     container_name: headroom
     restart: always

@@ -34,6 +34,15 @@ async function fetchProviderNames() {
   return { providerNameCache, providerNodesCache };
 }
 
+// Mirror of src/lib/db/helpers/maskKey.js — never show raw keys in the UI.
+function maskKey(key) {
+  if (!key || typeof key !== "string") return "";
+  const trimmed = key.trim();
+  if (!trimmed || trimmed.includes("***")) return trimmed;
+  if (trimmed.length <= 12) return trimmed.charAt(0) + "***";
+  return trimmed.slice(0, 8) + "***" + trimmed.slice(-4);
+}
+
 function getProviderName(providerId, cache) {
   if (!providerId) return providerId;
   if (!cache) return providerId;
@@ -96,17 +105,31 @@ export default function RequestDetailsTab() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [providers, setProviders] = useState([]);
   const [providerNameCache, setProviderNameCache] = useState(null);
+  const [combos, setCombos] = useState([]);
+  const [apiKeys, setApiKeys] = useState([]);
+  const [enabled, setEnabled] = useState(null);
   const [filters, setFilters] = useState({
     provider: "",
+    apiKey: "",
+    combo: "",
+    status: "",
     startDate: "",
     endDate: ""
   });
 
   const fetchProviders = useCallback(async () => {
     try {
-      const res = await fetch("/api/usage/providers");
+      const [res, combosRes, keysRes] = await Promise.all([
+        fetch("/api/usage/providers"),
+        fetch("/api/combos"),
+        fetch("/api/keys"),
+      ]);
       const data = await res.json();
       setProviders(data.providers || []);
+      const combosData = await combosRes.json().catch(() => ({}));
+      setCombos(combosData.combos || []);
+      const keysData = await keysRes.json().catch(() => ({}));
+      setApiKeys(keysData.keys || []);
 
       const cache = await fetchProviderNames();
       setProviderNameCache(cache.providerNameCache);
@@ -123,6 +146,9 @@ export default function RequestDetailsTab() {
         pageSize: pagination.pageSize.toString()
       });
       if (filters.provider) params.append("provider", filters.provider);
+      if (filters.apiKey) params.append("apiKey", filters.apiKey);
+      if (filters.combo) params.append("combo", filters.combo);
+      if (filters.status) params.append("status", filters.status);
       if (filters.startDate) params.append("startDate", filters.startDate);
       if (filters.endDate) params.append("endDate", filters.endDate);
 
@@ -130,6 +156,7 @@ export default function RequestDetailsTab() {
       const data = await res.json();
 
       setDetails(data.details || []);
+      if (typeof data.enabled === "boolean") setEnabled(data.enabled);
       setPagination(prev => ({ ...prev, ...data.pagination }));
     } catch (error) {
       console.error("Failed to fetch request details:", error);
@@ -160,7 +187,7 @@ export default function RequestDetailsTab() {
   };
 
   const handleClearFilters = () => {
-    setFilters({ provider: "", startDate: "", endDate: "" });
+    setFilters({ provider: "", apiKey: "", combo: "", status: "", startDate: "", endDate: "" });
   };
 
   return (
@@ -186,6 +213,64 @@ export default function RequestDetailsTab() {
                   {provider.name}
                 </option>
               ))}
+            </select>
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-2">
+            <label htmlFor="apikey-filter" className="text-sm font-medium text-text-main">API Key</label>
+            <select
+              id="apikey-filter"
+              value={filters.apiKey}
+              onChange={(e) => setFilters({ ...filters, apiKey: e.target.value })}
+              className={cn(
+                "h-9 px-3 rounded-lg border border-black/10 dark:border-white/10 bg-surface",
+                "text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/20",
+                "w-full min-w-0 cursor-pointer"
+              )}
+            >
+              <option value="">All API Keys</option>
+              {apiKeys.map((key) => (
+                <option key={key.id} value={maskKey(key.key)}>
+                  {key.name} ({maskKey(key.key)})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-2">
+            <label htmlFor="combo-filter" className="text-sm font-medium text-text-main">Combo</label>
+            <select
+              id="combo-filter"
+              value={filters.combo}
+              onChange={(e) => setFilters({ ...filters, combo: e.target.value })}
+              className={cn(
+                "h-9 px-3 rounded-lg border border-black/10 dark:border-white/10 bg-surface",
+                "text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/20",
+                "w-full min-w-0 cursor-pointer"
+              )}
+            >
+              <option value="">All Combos</option>
+              {combos.map((combo) => (
+                <option key={combo.id} value={combo.name}>{combo.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-2">
+            <label htmlFor="status-filter" className="text-sm font-medium text-text-main">Status</label>
+            <select
+              id="status-filter"
+              value={filters.status}
+              onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+              className={cn(
+                "h-9 px-3 rounded-lg border border-black/10 dark:border-white/10 bg-surface",
+                "text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/20",
+                "w-full min-w-0 cursor-pointer"
+              )}
+            >
+              <option value="">All Statuses</option>
+              <option value="success">Success</option>
+              <option value="error">Error</option>
             </select>
           </div>
           
@@ -222,7 +307,7 @@ export default function RequestDetailsTab() {
             <Button 
               variant="ghost" 
               onClick={handleClearFilters}
-              disabled={!filters.provider && !filters.startDate && !filters.endDate}
+              disabled={!filters.provider && !filters.apiKey && !filters.combo && !filters.status && !filters.startDate && !filters.endDate}
               className="w-full"
             >
               Clear Filters
@@ -230,6 +315,12 @@ export default function RequestDetailsTab() {
           </div>
         </div>
       </Card>
+
+      {enabled === false && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+          Request details are disabled. Enable them in <a href="/dashboard/profile" className="font-semibold underline">Profile → Observability</a> (or unset <code>OBSERVABILITY_ENABLED=false</code>) to start recording request details.
+        </div>
+      )}
 
       <Card padding="none">
         <div className="overflow-x-auto">
@@ -239,6 +330,9 @@ export default function RequestDetailsTab() {
                 <th className="text-left p-4 text-sm font-semibold text-text-main">Timestamp</th>
                 <th className="text-left p-4 text-sm font-semibold text-text-main">Model</th>
                 <th className="text-left p-4 text-sm font-semibold text-text-main">Provider</th>
+                <th className="text-left p-4 text-sm font-semibold text-text-main">Combo</th>
+                <th className="text-left p-4 text-sm font-semibold text-text-main">API Key</th>
+                <th className="text-left p-4 text-sm font-semibold text-text-main">Status</th>
                 <th className="text-right p-4 text-sm font-semibold text-text-main">Input Tokens</th>
                 <th className="text-right p-4 text-sm font-semibold text-text-main">Cached</th>
                 <th className="text-right p-4 text-sm font-semibold text-text-main">Cache Creation</th>
@@ -250,7 +344,7 @@ export default function RequestDetailsTab() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="7" className="p-8 text-center text-text-muted">
+                  <td colSpan="12" className="p-8 text-center text-text-muted">
                     <div className="flex items-center justify-center gap-2">
                       <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
                       Loading...
@@ -259,8 +353,10 @@ export default function RequestDetailsTab() {
                 </tr>
               ) : details.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className="p-8 text-center text-text-muted">
-                    No request details found
+                  <td colSpan="12" className="p-8 text-center text-text-muted">
+                    {enabled === false
+                      ? "Request details are disabled — enable Observability in Profile."
+                      : "No request details found"}
                   </td>
                 </tr>
               ) : (
@@ -280,6 +376,17 @@ export default function RequestDetailsTab() {
                          {getProviderName(detail.provider, providerNameCache)}
                        </span>
                      </td>
+                    <td className="max-w-[160px] truncate p-4 text-sm text-text-main">
+                      {detail.combo || "—"}
+                    </td>
+                    <td className="max-w-[180px] truncate p-4 font-mono text-xs text-text-main">
+                      {detail.apiKey || "—"}
+                    </td>
+                    <td className="p-4 text-sm">
+                      <span className={detail.status === "success" || detail.status === "ok" ? "text-green-600" : "text-red-600"}>
+                        {detail.status || "—"}
+                      </span>
+                    </td>
                     <td className="p-4 text-sm text-text-main text-right font-mono">
                       {getInputTokens(detail.tokens).toLocaleString()}
                     </td>
@@ -351,6 +458,14 @@ export default function RequestDetailsTab() {
               <div>
                 <span className="text-text-muted">Model:</span>{" "}
                 <span className="text-text-main font-mono">{selectedDetail.model}</span>
+              </div>
+              <div>
+                <span className="text-text-muted">Combo:</span>{" "}
+                <span className="text-text-main font-mono">{selectedDetail.combo || "—"}</span>
+              </div>
+              <div>
+                <span className="text-text-muted">API Key:</span>{" "}
+                <span className="text-text-main font-mono">{selectedDetail.apiKey || "—"}</span>
               </div>
               <div>
                 <span className="text-text-muted">Status:</span>{" "}

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getRequestDetails } from "@/lib/usageDb";
+import { getRequestDetails, isObservabilityEnabled } from "@/lib/usageDb";
 
 /**
  * GET /api/usage/request-details
@@ -17,6 +17,8 @@ export async function GET(request) {
     const model = searchParams.get("model");
     const connectionId = searchParams.get("connectionId");
     const status = searchParams.get("status");
+    const apiKey = searchParams.get("apiKey");
+    const combo = searchParams.get("combo");
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
     
@@ -43,6 +45,8 @@ export async function GET(request) {
     if (model) filter.model = model;
     if (connectionId) filter.connectionId = connectionId;
     if (status) filter.status = status;
+    if (apiKey) filter.apiKey = apiKey;
+    if (combo) filter.combo = combo;
     if (startDate) filter.startDate = startDate;
     if (endDate) filter.endDate = endDate;
     
@@ -63,7 +67,11 @@ export async function GET(request) {
       return redacted;
     });
 
-    return NextResponse.json({ ...result, details: redactedDetails });
+    return NextResponse.json({
+      ...result,
+      details: redactedDetails,
+      enabled: await isObservabilityEnabled(),
+    });
   } catch (error) {
     console.error("[API] Failed to get request details:", error);
     return NextResponse.json(
