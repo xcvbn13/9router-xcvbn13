@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PROVIDER_MODELS, getModelSupportedFormats, getModelTargetFormat } from "../../open-sse/config/providerModels.js";
 import { PROVIDERS } from "../../open-sse/config/providers.js";
 import { resolveTransport } from "../../open-sse/services/provider.js";
+import REGISTRY from "../../open-sse/providers/registry/index.js";
+import { PROVIDER_MEDIA } from "../../open-sse/providers/index.js";
+import { handleSystemoneCore } from "../../open-sse/handlers/systemoneCore.js";
 
 // Chat-only models (no /messages, no /responses support on opencode-go)
 const CHAT_ONLY = ["glm-5.3", "glm-5.2", "glm-5.1", "glm-5", "kimi-k2.7-code", "kimi-k2.6", "kimi-k2.5", "kimi-k3", "kimi-k3.1-pro",
@@ -38,6 +41,7 @@ describe("OpenCode Go model catalog", () => {
       "grok-4.7", "grok-4.6", "grok-4.5", "gpt-5.6-luna", "gpt-6-luna",
       "muse-spark-1.2-contributor", "muse-spark-1.3-contributor",
       "claude-haiku-5-5",
+      "jev-1.14", "gemini-decision-1", "gpt-6-luna-decision",
     ]);
   });
 });
@@ -162,5 +166,38 @@ describe("OpenCode Go per-model transport guard (chatCore logic)", () => {
     for (const m of CLAUDE_CAPABLE) {
       expect(pickTransport("opencode-go", "openai-responses", "opencode-go", m)).toBeNull();
     }
+  });
+});
+
+describe("OpenCode Go System One", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("registers the systemone kind, endpoint and models", () => {
+    const entry = REGISTRY.find((e) => e.id === "opencode-go");
+    expect(entry.serviceKinds).toContain("systemone");
+    expect(PROVIDER_MEDIA["opencode-go"]?.systemoneConfig?.baseUrl)
+      .toBe("https://opencode.ai/inference/go/systemone/v1/systemone");
+    const kinds = Object.fromEntries(entry.models.map((m) => [m.id, m.kind]));
+    expect(kinds).toMatchObject({
+      "jev-1.14": "systemone",
+      "gemini-decision-1": "systemone",
+      "gpt-6-luna-decision": "systemone",
+    });
+  });
+
+  it("posts to the Go systemone URL with Bearer auth and no session header", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await handleSystemoneCore({
+      body: { state: "s", questions: { q: { type: "noul", instructions: "i" } } },
+      modelInfo: { provider: "opencode-go", model: "jev-1.14" },
+      credentials: { apiKey: "k" },
+    });
+    expect(result.success).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://opencode.ai/inference/go/systemone/v1/systemone");
+    expect(init.headers.Authorization).toBe("Bearer k");
+    expect(init.headers["x-opencode-session"]).toBeUndefined();
+    expect(JSON.parse(init.body).model).toBe("jev-1.14");
   });
 });

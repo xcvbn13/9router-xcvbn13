@@ -90,7 +90,20 @@ export default {
     // "ModelProtocolUnsupported". Declaring targetFormat lets clients on the OpenAI
     // wire translate to Claude and land on the matched transport (chatCore guard).
     { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", targetFormat: "claude", supportedFormats: ["claude"] },
+    // Decision models on the native /systemone endpoint (no x-opencode-session needed).
+    { id: "jev-1.14", name: "Jev 1.14", kind: "systemone" },
+    { id: "gemini-decision-1", name: "Gemini Decision 1", kind: "systemone" },
+    { id: "gpt-6-luna-decision", name: "GPT 6 Luna Decision", kind: "systemone" },
   ],
+  serviceKinds: ["llm", "systemone"],
+  systemoneConfig: {
+    baseUrl: "https://opencode.ai/inference/go/systemone/v1/systemone",
+    path: "/v1/systemone",
+    headers: {
+      "x-opencode-client": "desktop",
+      "User-Agent": "opencode/1.18.31",
+    },
+  },
   // Live catalogue; ids outside this curated list get their endpoint lane from the
   // family regex in providers/models/helpers.js (opencodeFamilyFormats).
   modelsFetcher: { url: "https://opencode.ai/inference/go/v1/models", type: "opencode-go" },
