@@ -39,6 +39,8 @@ RUN npm run build
 # them, so OpenCode Free fails with HTTP 502 ("resolve is undefined").
 # Install them (with their native bindings/transitive deps) in an isolated dir
 # so the runner stage can copy them into /app/node_modules.
+# `pg` is here for the same reason: the Postgres adapter loads it from an eval'd
+# worker via createRequire, which Next tracing cannot see.
 RUN --mount=type=cache,target=/root/.npm \
     mkdir -p /opt/lazy-runtime && cd /opt/lazy-runtime && \
     npm init -y >/dev/null && \
@@ -49,7 +51,7 @@ RUN --mount=type=cache,target=/root/.npm \
       --fetch-retry-mintimeout=10000 \
       --fetch-retry-maxtimeout=120000 \
       --fetch-timeout=300000 \
-      wreq-js playwright-core
+      wreq-js playwright-core pg
 
 FROM ${NODE_IMAGE} AS runner
 ARG ALPINE_MIRROR

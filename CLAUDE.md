@@ -76,6 +76,7 @@ Two authoritative docs already exist — read them before working in these areas
 ### Persistence — IMPORTANT (ARCHITECTURE.md is stale here)
 State is **no longer `db.json`**. It's a SQLite layer under `src/lib/db/` with an adapter fallback chain (`driver.js`): `bun:sqlite` → `better-sqlite3` (optional native dep) → `node:sqlite` (Node ≥22.5) → `sql.js` (pure-JS fallback, always works). `better-sqlite3` is deliberately in `optionalDependencies` so install never fails without build tools.
 - `src/lib/localDb.js` is a **backward-compat shim** re-exporting `src/lib/db/index.js`. New code should import from `@/lib/db/index.js`; per-entity logic lives in `src/lib/db/repos/*`. Schema/migrations in `src/lib/db/migrations/`.
+- Set `DATABASE_URL` to move the same schema onto PostgreSQL (`adapters/postgresAdapter.js`). node-postgres is async, so the adapter runs it in a worker thread behind the same synchronous API (`Atomics.wait`); repos/migrations are unchanged. Otherwise the SQLite chain above is used. `docker-compose.yml` starts a `postgres` service and points the app at it; config rows are copied once from `data.sqlite` (`helpers/bootstrapPgFromSqlite.js`).
 - DB file location resolves via `src/lib/db/paths.js` (`DATA_DIR`, else `~/.9router/`).
 - Usage/logs (`src/lib/usageDb.js`, `usage.json` + `log.txt`) still live under `~/.9router` and do **not** follow `DATA_DIR`.
 

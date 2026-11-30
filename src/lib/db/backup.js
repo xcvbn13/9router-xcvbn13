@@ -37,6 +37,7 @@ export function backupFile(srcPath, destDir, destName = null) {
 // table EXCEPT the excluded ones into it. Avoids duplicating the huge
 // observability log, so the backup stays small regardless of DB size.
 export function backupDbLite(adapter, destDir, destName = "data.sqlite") {
+  if (adapter.driver === "postgres") return backupPgJson(adapter, destDir);
   const dest = path.join(destDir, destName);
   try { fs.rmSync(dest, { force: true }); } catch {}
   const escaped = dest.replace(/'/g, "''");
@@ -59,6 +60,22 @@ export function backupDbLite(adapter, destDir, destName = "data.sqlite") {
   } finally {
     try { adapter.exec("DETACH DATABASE bak"); } catch {}
   }
+  return dest;
+}
+
+// PostgreSQL has no ATTACH; dump the non-excluded tables to one JSON file.
+// Restore is manual (same as the SQLite lite backup) — this is a safety net
+// taken before schema changes, not a restorable snapshot format.
+function backupPgJson(adapter, destDir) {
+  const dest = path.join(destDir, "data.pg.json");
+  const excluded = new Set(BACKUP_EXCLUDE_TABLES.map((t) => t.toLowerCase()));
+  const tables = adapter
+    .all(`SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'`)
+    .map((r) => r.table_name)
+    .filter((name) => !excluded.has(name.toLowerCase()));
+  const dump = {};
+  for (const table of tables) dump[table] = adapter.all(`SELECT * FROM "${table}"`);
+  fs.writeFileSync(dest, JSON.stringify(dump));
   return dest;
 }
 

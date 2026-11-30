@@ -5,6 +5,13 @@ import { stripNullBytes } from "./helpers/nullBytes.js";
 if (!global._dbAdapter) global._dbAdapter = { instance: null, initPromise: null, logged: false };
 const state = global._dbAdapter;
 
+async function tryPostgres() {
+  const url = process.env.DATABASE_URL;
+  if (!url) return null;
+  const { createPostgresAdapter } = await import("./adapters/postgresAdapter.js");
+  return await createPostgresAdapter(url);
+}
+
 async function tryBunSqlite() {
   // Bun runtime only — built-in, no install needed
   if (!process.versions.bun) return null;
@@ -84,9 +91,11 @@ function withNullByteSafeParams(adapter) {
 async function initAdapter() {
   ensureDirs();
   // Order per runtime:
+  //   DATABASE_URL set: postgres (explicit opt-in, no fallback)
   //   Bun:  bun:sqlite → sql.js
   //   Node: better-sqlite3 → node:sqlite (≥22.5) → sql.js
-  let adapter = await tryBunSqlite();
+  let adapter = await tryPostgres();
+  if (!adapter) adapter = await tryBunSqlite();
   if (!adapter) adapter = await tryBetterSqlite();
   if (!adapter) adapter = await tryNodeSqlite();
   if (!adapter) adapter = await trySqlJs();
@@ -95,12 +104,21 @@ async function initAdapter() {
   adapter = withNullByteSafeParams(adapter);
 
   if (!state.logged) {
-    console.log(`[DB] Driver: ${adapter.driver} | file: ${DATA_FILE}`);
+    const target = adapter.driver === "postgres" ? "postgres" : `file: ${DATA_FILE}`;
+    console.log(`[DB] Driver: ${adapter.driver} | ${target}`);
     state.logged = true;
   }
 
   const { runMigrationOnce } = await import("./migrate.js");
   await runMigrationOnce(adapter);
+
+  if (adapter.driver === "postgres") {
+    // One-time carry-over of config rows (connections, keys, combos, settings)
+    // from an existing SQLite file. Usage tables are intentionally not copied.
+    const { bootstrapPgFromSqlite } = await import("./helpers/bootstrapPgFromSqlite.js");
+    await bootstrapPgFromSqlite(adapter);
+  }
+
   return adapter;
 }
 

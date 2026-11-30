@@ -16,8 +16,32 @@ services:
       HOSTNAME: "0.0.0.0"
       NODE_ENV: production
       HEADROOM_URL: http://headroom:8787
+      # Postgres replaces the SQLite file for config + usage. Set
+      # POSTGRES_PASSWORD in .env; the app never falls back to SQLite while
+      # this is set.
+      DATABASE_URL: postgres://9router:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/9router
     depends_on:
-      - headroom
+      headroom:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: 9router-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: 9router
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: 9router
+    volumes:
+      - 9router-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U 9router -d 9router"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    # No host port: only the app talks to it, over the compose network.
 
   headroom: 
     image: ghcr.io/chopratejas/headroom:latest
@@ -29,3 +53,5 @@ services:
 volumes:
   9router-data:
     name: 9router-data
+  9router-pg:
+    name: 9router-pg

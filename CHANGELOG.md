@@ -1,6 +1,7 @@
 # v0.5.123 (2026-11-22)
 
 ## Features
+- **Database**: optional PostgreSQL backend (`DATABASE_URL`), same schema and code paths as the embedded SQLite store — the adapter runs node-postgres in a worker so the synchronous repo/migration layer is unchanged. `docker compose up -d --build` now starts a `postgres` container and points the app at it; existing config rows are copied once from `data.sqlite`, usage/observability rows are not.
 - **Antigravity**: add Gemini 4 Hydrogen in low/medium/high/xhigh tiers plus a bare alias resolving to high, and track the tiers in the usage quota list; run CONTINUATION hops so a `max_tokens` above 64K can reach 1M output in one turn. Hydrogen is the only Gemini 4 model with an xhigh thinking level, so `xhigh` is advertised for Hydrogen only and downgrades to `high` on Carbon/Argon.
 - **Antigravity**: lead every generation request with the official 2.33.0 agent identity inside `systemInstruction`, keeping the client's own prompt after it and skipping the block when the prompt already carries it, so AG MITM traffic is not duplicated.
 - **Kiro**: fall back to CreateResponse (`/v1/responses`) when `/generateAssistantResponse` answers 429 `USER_REQUEST_RATE_EXCEEDED` — conversation state, tool results, images, tool specs and thinking config are converted, and both streaming and non-streaming clients keep working (`NINEROUTER_KIRO_CREATE_RESPONSE=auto|always|off`). The bearer token only follows the connection region when it is a Kiro-served runtime region.
