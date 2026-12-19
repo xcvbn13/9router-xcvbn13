@@ -472,6 +472,18 @@ describe("system-inject fail-open", () => {
     expect(body.messages[0].content).toContain(afterCaveman);
   });
 
+  it("ponytail v5.4.0 prompt matches upstream SKILL.md and keeps only the active level row", () => {
+    expect(PONYTAIL_PROMPTS.full).toMatch(/^PONYTAIL MODE ACTIVE — level: full\n\n# Ponytail/);
+    expect(PONYTAIL_PROMPTS.full).toContain("## Before you write");
+    expect(PONYTAIL_PROMPTS.full).toContain("shortcut: <the limit>, <when to upgrade>");
+    expect(PONYTAIL_PROMPTS.full).toContain("| **full** | The rules above. Default. |");
+    expect(PONYTAIL_PROMPTS.full).not.toContain("| **lite** |");
+    expect(PONYTAIL_PROMPTS.lite).toContain("| **lite** |");
+    expect(PONYTAIL_PROMPTS.lite).not.toContain("| **full** |");
+    expect(PONYTAIL_PROMPTS.ultra).toContain("| **ultra** |");
+    expect(PONYTAIL_PROMPTS.ultra).not.toContain("| **full** |");
+  });
+
   it("injectSkill appends known skills and ignores unknown ids", () => {
     const body = { messages: [{ role: ROLE.SYSTEM, content: "base" }] };
     injectSkill(body, FORMATS.OPENAI, "unslop");

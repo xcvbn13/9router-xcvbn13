@@ -26,7 +26,7 @@ export const CAVEMAN_LEVELS = [
 ];
 
 export const PONYTAIL_LEVELS = [
-  { id: "lite", label: "Lite", desc: "Build asked, name lazier option" },
-  { id: "full", label: "Full", desc: "Ladder enforced: stdlib/native first" },
-  { id: "ultra", label: "Ultra", desc: "YAGNI extremist, deletion first" },
+  { id: "lite", label: "Lite", desc: "Build what was asked, name smaller option in one line" },
+  { id: "full", label: "Full", desc: "Smallest complete change, default" },
+  { id: "ultra", label: "Ultra", desc: "Also question the request, push back before building" },
 ];
