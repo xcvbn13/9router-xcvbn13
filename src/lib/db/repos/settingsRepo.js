@@ -63,6 +63,10 @@ const DEFAULT_SETTINGS = {
   customPrompt: "",
   // REA allow: replace built-in security-policy paragraphs with REA guidance.
   reaAllowEnabled: false,
+  // Skills: injected system prompts toggled from /dashboard/prompt-skills.
+  uiuxProEnabled: false,
+  impeccableEnabled: false,
+  unslopEnabled: false,
   pxpipeEnabled: false,
   pxpipeAutoInstall: true,
   pxpipeMinChars: 25000,

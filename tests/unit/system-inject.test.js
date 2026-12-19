@@ -7,6 +7,7 @@ import { injectCaveman } from "../../open-sse/rtk/caveman.js";
 import { injectPonytail } from "../../open-sse/rtk/ponytail.js";
 import { CAVEMAN_PROMPTS } from "../../open-sse/rtk/cavemanPrompts.js";
 import { PONYTAIL_PROMPTS } from "../../open-sse/rtk/ponytailPrompt.js";
+import { injectSkill, SKILL_PROMPTS } from "../../open-sse/rtk/skills.js";
 
 const SEP = "\n\n";
 const P1 = "CAVEMAN_TEST_PROMPT_AAA";
@@ -469,5 +470,17 @@ describe("system-inject fail-open", () => {
     injectPonytail(body, FORMATS.OPENAI, "full");
     expect(body.messages[0].content).toContain(PONYTAIL_PROMPTS.full.slice(0, 30));
     expect(body.messages[0].content).toContain(afterCaveman);
+  });
+
+  it("injectSkill appends known skills and ignores unknown ids", () => {
+    const body = { messages: [{ role: ROLE.SYSTEM, content: "base" }] };
+    injectSkill(body, FORMATS.OPENAI, "unslop");
+    expect(body.messages[0].content).toContain(SKILL_PROMPTS.unslop.slice(0, 30));
+    const before = body.messages[0].content;
+    injectSkill(body, FORMATS.OPENAI, "doesNotExist");
+    expect(body.messages[0].content).toBe(before);
+    // frozen body must not throw (fail-open)
+    Object.freeze(body);
+    expect(() => injectSkill(body, FORMATS.OPENAI, "impeccable")).not.toThrow();
   });
 });

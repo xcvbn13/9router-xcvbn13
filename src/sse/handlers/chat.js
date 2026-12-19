@@ -333,6 +333,11 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       customPromptEnabled: !!chatSettings.customPromptEnabled,
       customPrompt: chatSettings.customPrompt || "",
       reaAllowEnabled: !!chatSettings.reaAllowEnabled,
+      skillsEnabled: {
+        uiuxPro: !!chatSettings.uiuxProEnabled,
+        impeccable: !!chatSettings.impeccableEnabled,
+        unslop: !!chatSettings.unslopEnabled,
+      },
       pxpipeEnabled: !!chatSettings.pxpipeEnabled,
       pxpipeMinChars: chatSettings.pxpipeMinChars,
       pxpipeTimeoutMs: chatSettings.pxpipeTimeoutMs,

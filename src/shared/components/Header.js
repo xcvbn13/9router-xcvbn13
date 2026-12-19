@@ -134,6 +134,13 @@ const getPageInfo = (pathname) => {
       icon: "lan",
       breadcrumbs: [],
     };
+  if (pathname.includes("/prompt-skills"))
+    return {
+      title: "Skills",
+      description: "Enable agent skills injected into routed requests",
+      icon: "auto_awesome",
+      breadcrumbs: [],
+    };
   if (pathname.includes("/skills"))
     return {
       title: "Agent Skills",
