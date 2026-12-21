@@ -12,6 +12,8 @@ import {
 
 export default function TokenSaverClient() {
   const [rtkEnabled, setRtkEnabledState] = useState(true);
+  const [contextModeEnabled, setContextModeEnabled] = useState(false);
+  const [contextModeStats, setContextModeStats] = useState(null);
   const [headroomEnabled, setHeadroomEnabled] = useState(false);
   const [headroomUrl, setHeadroomUrl] = useState("http://localhost:8787");
   const [headroomTimeoutMs, setHeadroomTimeoutMs] = useState(3000);
@@ -42,7 +44,7 @@ export default function TokenSaverClient() {
   const [restartingProxy, setRestartingProxy] = useState(false);
   const logPollRef = useRef(null);
   const [cavemanEnabled, setCavemanEnabled] = useState(false);
-  const [cavemanLevel, setCavemanLevel] = useState("full");
+  const [cavemanLevel, setCavemanLevel] = useState("caveman");
   const [ponytailEnabled, setPonytailEnabled] = useState(false);
   const [ponytailLevel, setPonytailLevel] = useState("full");
   const [customPromptEnabled, setCustomPromptEnabled] = useState(false);
@@ -78,8 +80,8 @@ export default function TokenSaverClient() {
   useEffect(() => {
     const current = CAVEMAN_LEVELS.find((lvl) => lvl.id === cavemanLevel);
     if (current?.wenyan && !isWenyanLocale) {
-      setCavemanLevel("ultra");
-      patchSetting({ cavemanLevel: "ultra" });
+      setCavemanLevel("ultracave");
+      patchSetting({ cavemanLevel: "ultracave" });
     }
   }, [isWenyanLocale, cavemanLevel]);
 
@@ -106,6 +108,19 @@ export default function TokenSaverClient() {
     } catch (error) {
       console.log("Error updating rtkEnabled:", error);
     }
+  };
+
+  const refreshContextModeStats = useCallback(async () => {
+    try {
+      const res = await fetch("/api/context-mode/stats", { headers: { "Cache-Control": "no-store" } });
+      if (res.ok) setContextModeStats(await res.json());
+    } catch { /* stats are optional */ }
+  }, []);
+
+  const handleContextModeEnabled = (value) => {
+    setContextModeEnabled(value);
+    patchSetting({ contextModeEnabled: value });
+    if (value) refreshContextModeStats();
   };
 
   const handleCavemanEnabled = (value) => {
@@ -438,13 +453,16 @@ export default function TokenSaverClient() {
         if (res.ok) {
           const data = await res.json();
           setRtkEnabledState(data.rtkEnabled !== false);
+          setContextModeEnabled(!!data.contextModeEnabled);
+          if (data.contextModeEnabled) refreshContextModeStats();
           setHeadroomEnabled(!!data.headroomEnabled);
           setHeadroomUrl(data.headroomUrl || "http://localhost:8787");
           if (typeof data.headroomTimeoutMs === "number") setHeadroomTimeoutMs(data.headroomTimeoutMs);
           setCodeAware(data.headroomCodeAware === true);
           setKompress(data.headroomKompress !== false);
           setCavemanEnabled(!!data.cavemanEnabled);
-          setCavemanLevel(data.cavemanLevel || "full");
+          const storedCaveman = data.cavemanLevel || "caveman";
+          setCavemanLevel(CAVEMAN_LEVELS.some((lvl) => lvl.id === storedCaveman) ? storedCaveman : "caveman");
           setPonytailEnabled(!!data.ponytailEnabled);
           setPonytailLevel(data.ponytailLevel || "full");
           setCustomPromptEnabled(!!data.customPromptEnabled);
@@ -459,7 +477,7 @@ export default function TokenSaverClient() {
       } catch {}
     };
     loadSettings();
-  }, [refreshHeadroomStatus, refreshPxpipeStatus, runPxpipeHealth]);
+  }, [refreshHeadroomStatus, refreshPxpipeStatus, runPxpipeHealth, refreshContextModeStats]);
 
   const headroomRunning = !!headroomStatus.running;
   const headroomStatusLabel = headroomStatus.loading
@@ -524,6 +542,33 @@ export default function TokenSaverClient() {
           <Toggle
             checked={rtkEnabled}
             onChange={() => handleRtkEnabled(!rtkEnabled)}
+          />
+        </div>
+        <div className="flex items-center justify-between py-4 border-b border-border gap-4 flex-wrap">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">
+              Index tool output{" "}
+              <a
+                href="https://github.com/mksglu/context-mode"
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-normal text-primary underline hover:opacity-80"
+              >
+                (Context Mode)
+              </a>
+            </p>
+            <p className="text-sm text-text-muted">
+              Large tool results stay in the 9router database; only the matching chunks go to the model
+            </p>
+            {contextModeEnabled && contextModeStats && (
+              <p className="text-xs text-text-muted mt-1">
+                {contextModeStats.sources} stored · {(contextModeStats.bytesSaved / 1024).toFixed(1)} KB kept out of context
+              </p>
+            )}
+          </div>
+          <Toggle
+            checked={contextModeEnabled}
+            onChange={() => handleContextModeEnabled(!contextModeEnabled)}
           />
         </div>
         <div className="flex items-center justify-between py-4 gap-4 flex-wrap">

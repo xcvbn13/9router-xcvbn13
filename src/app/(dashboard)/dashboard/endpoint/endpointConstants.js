@@ -17,12 +17,9 @@ export const CLIENT_PING_SLOW_MS = 60000;
 export const CLIENT_PING_TIMEOUT_MS = 5000;
 
 export const CAVEMAN_LEVELS = [
-  { id: "lite", label: "Lite", desc: "Drop filler, keep grammar" },
-  { id: "full", label: "Full", desc: "Drop articles, fragments OK" },
-  { id: "ultra", label: "Ultra", desc: "Telegraphic, max compression" },
-  { id: "wenyan-lite", label: "文 Lite", desc: "Classical Chinese, light compression", wenyan: true },
-  { id: "wenyan", label: "文 Full", desc: "Maximum 文言文, 80-90% reduction", wenyan: true },
-  { id: "wenyan-ultra", label: "文 Ultra", desc: "Extreme classical compression", wenyan: true },
+  { id: "caveman", label: "Caveman", desc: "Smart caveman: answer first, fluff gone, every fact kept" },
+  { id: "ultracave", label: "Ultracave", desc: "Fragments, each fact once, maximum compression" },
+  { id: "megacave", label: "文言 Megacave", desc: "Classical Chinese, technical terms verbatim", wenyan: true },
 ];
 
 export const PONYTAIL_LEVELS = [

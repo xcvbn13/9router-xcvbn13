@@ -1,79 +1,53 @@
 import { describe, it, expect } from "vitest";
-import { CAVEMAN_LEVELS, CAVEMAN_PROMPTS } from "../../open-sse/rtk/cavemanPrompts.js";
+import {
+  CAVEMAN_LEVELS,
+  CAVEMAN_PROMPTS,
+  normalizeCavemanLevel,
+} from "../../open-sse/rtk/cavemanPrompts.js";
+import { injectCaveman } from "../../open-sse/rtk/caveman.js";
+import { FORMATS } from "../../open-sse/translator/formats.js";
 
-const LEVEL_KEYS = [
-  CAVEMAN_LEVELS.LITE,
-  CAVEMAN_LEVELS.FULL,
-  CAVEMAN_LEVELS.ULTRA,
-  CAVEMAN_LEVELS.WENYAN_LITE,
-  CAVEMAN_LEVELS.WENYAN,
-  CAVEMAN_LEVELS.WENYAN_ULTRA,
-];
+const MODES = Object.values(CAVEMAN_LEVELS);
 
-describe("Caveman prompt coverage", () => {
-  it("every level key has matching prompt and vice versa", () => {
-    const levelValues = Object.values(CAVEMAN_LEVELS);
-    for (const key of LEVEL_KEYS) {
-      expect(levelValues).toContain(key);
-    }
-    for (const value of levelValues) {
-      expect(LEVEL_KEYS).toContain(value);
+describe("Caveman prompts (upstream v5.1.0)", () => {
+  it("exposes the three upstream skills", () => {
+    expect(MODES).toEqual(["caveman", "ultracave", "megacave"]);
+    for (const mode of MODES) {
+      expect(typeof CAVEMAN_PROMPTS[mode]).toBe("string");
+      expect(CAVEMAN_PROMPTS[mode]).toContain(`CAVEMAN MODE ACTIVE — mode: ${mode}`);
+      expect(CAVEMAN_PROMPTS[mode]).toContain(`# ${mode}`);
     }
   });
 
-  it("has a prompt string for every level", () => {
-    for (const level of LEVEL_KEYS) {
-      expect(typeof CAVEMAN_PROMPTS[level]).toBe("string");
-      expect(CAVEMAN_PROMPTS[level].length).toBeGreaterThan(0);
-    }
+  it("keeps upstream SKILL.md bodies", () => {
+    expect(CAVEMAN_PROMPTS.caveman).toContain("Caveman is a voice, not broken grammar.");
+    expect(CAVEMAN_PROMPTS.caveman).toContain("### 1. Answer first");
+    expect(CAVEMAN_PROMPTS.caveman).toContain("Never drop not/never/no/only/except.");
+    expect(CAVEMAN_PROMPTS.ultracave).toContain("Ultracave is caveman with the grammar stripped. Payload only.");
+    expect(CAVEMAN_PROMPTS.ultracave).toContain("### 1. Fragments");
+    expect(CAVEMAN_PROMPTS.megacave).toContain("Megacave is caveman in Classical Chinese.");
+    expect(CAVEMAN_PROMPTS.megacave).toContain("### 1. Classical register");
   });
 
-  it("adds no-invented-abbreviations guidance to every level", () => {
-    for (const level of LEVEL_KEYS) {
-      expect(CAVEMAN_PROMPTS[level]).toContain("No invented abbreviations");
-    }
+  it("maps legacy six-level ids like upstream LEGACY_MODES", () => {
+    expect(normalizeCavemanLevel("lite")).toBe("caveman");
+    expect(normalizeCavemanLevel("full")).toBe("caveman");
+    expect(normalizeCavemanLevel("ultra")).toBe("ultracave");
+    expect(normalizeCavemanLevel("wenyan")).toBe("megacave");
+    expect(normalizeCavemanLevel("wenyan-lite")).toBe("megacave");
+    expect(normalizeCavemanLevel("wenyan-full")).toBe("megacave");
+    expect(normalizeCavemanLevel("wenyan-ultra")).toBe("megacave");
+    expect(normalizeCavemanLevel("unknown")).toBeNull();
   });
 
-  it("adds preserve-user-language guidance to every level", () => {
-    for (const level of LEVEL_KEYS) {
-      expect(CAVEMAN_PROMPTS[level]).toContain("Preserve the user's dominant language");
-    }
+  it("injects legacy level ids through the alias map", () => {
+    const body = { messages: [{ role: "system", content: "base" }] };
+    injectCaveman(body, FORMATS.OPENAI, "full");
+    expect(body.messages[0].content).toContain("CAVEMAN MODE ACTIVE — mode: caveman");
+    expect(body.messages[0].content).toContain("Respond terse like smart caveman.");
   });
 
-  it("adds no-self-reference guidance to every level", () => {
-    for (const level of LEVEL_KEYS) {
-      expect(CAVEMAN_PROMPTS[level]).toContain("No self-reference");
-    }
-  });
-
-  it("adds no-decorative-emoji guidance to every level", () => {
-    for (const level of LEVEL_KEYS) {
-      expect(CAVEMAN_PROMPTS[level]).toContain("No decorative emoji");
-    }
-  });
-});
-
-describe("Caveman internal consistency", () => {
-  it("no level uses Unicode arrow (SHARED_NO_DECORATION bans arrow shorthand)", () => {
-    // SHARED_NO_DECORATION uses ASCII -> to quote the banned pattern.
-    // Unicode → is the character old ULTRA used in "Pattern: [thing] → [result]".
-    // Verify no level now uses it.
-    for (const level of LEVEL_KEYS) {
-      expect(CAVEMAN_PROMPTS[level]).not.toContain("→");
-    }
-  });
-});
-
-describe("Caveman ULTRA targeted sync", () => {
-  it("does not encourage invented abbreviations", () => {
-    const ultra = CAVEMAN_PROMPTS[CAVEMAN_LEVELS.ULTRA];
-    expect(ultra).not.toContain("req/res/fn/impl");
-    expect(ultra).not.toContain("Abbreviate (DB/auth/config/req/res/fn/impl)");
-  });
-
-  it("does not encourage arrow shorthand", () => {
-    const ultra = CAVEMAN_PROMPTS[CAVEMAN_LEVELS.ULTRA];
-    expect(ultra).not.toContain("use arrows for causality");
-    expect(ultra).not.toContain("X → Y");
+  it("no mode uses Unicode arrow shorthand", () => {
+    for (const mode of MODES) expect(CAVEMAN_PROMPTS[mode]).not.toContain("→");
   });
 });

@@ -9,7 +9,7 @@ import { DATA_FILE } from "../paths.js";
 import { TABLES } from "../schema.js";
 import { getMetaSync, setMetaSync } from "./metaStore.js";
 
-const SKIP_TABLES = new Set(["_meta", "usageHistory", "usageDaily", "requestDetails"]);
+const SKIP_TABLES = new Set(["_meta", "usageHistory", "usageDaily", "requestDetails", "contextModeSources", "contextModeChunks"]);
 
 export async function bootstrapPgFromSqlite(adapter) {
   if (getMetaSync(adapter, "pgBootstrapDone", null)) return;

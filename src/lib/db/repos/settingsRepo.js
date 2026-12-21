@@ -55,7 +55,9 @@ const DEFAULT_SETTINGS = {
   headroomCompressUserMessages: false,
   headroomTimeoutMs: 3000,
   cavemanEnabled: false,
-  cavemanLevel: "full",
+  cavemanLevel: "caveman",
+  // Context Mode: offload large tool outputs to the 9router DB, keep matching chunks.
+  contextModeEnabled: false,
   ponytailEnabled: false,
   ponytailLevel: "full",
   // User-authored system prompt, injected independently of the built-in savers.
@@ -107,6 +109,19 @@ export function mergeWithDefaults(raw) {
       }
     }
   }
+  // Caveman moved from six intensity levels to three skills; map old stored ids.
+  const CAVEMAN_LEGACY = {
+    lite: "caveman",
+    full: "caveman",
+    ultra: "ultracave",
+    wenyan: "megacave",
+    "wenyan-lite": "megacave",
+    "wenyan-full": "megacave",
+    "wenyan-ultra": "megacave",
+  };
+  const CONFIGURED_CAVEMAN_LEVELS = new Set(["caveman", "ultracave", "megacave"]);
+  if (CAVEMAN_LEGACY[merged.cavemanLevel]) merged.cavemanLevel = CAVEMAN_LEGACY[merged.cavemanLevel];
+  if (!CONFIGURED_CAVEMAN_LEVELS.has(merged.cavemanLevel)) merged.cavemanLevel = "caveman";
   return merged;
 }
 

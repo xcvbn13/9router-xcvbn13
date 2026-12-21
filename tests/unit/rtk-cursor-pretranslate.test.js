@@ -115,7 +115,7 @@ describe("token savers on Cursor (pre-translate RTK)", () => {
     expect(blob).toContain("lines truncated");
     expect(blob).not.toContain("UNIQUE_PADDING_150");
     expect(blob).toContain("lazy senior developer");
-    expect(blob).toMatch(/Respond like a caveman|drop filler|ACTIVE EVERY RESPONSE/i);
+    expect(blob).toMatch(/Respond terse like smart caveman/i);
 
     expect(global.fetch).toHaveBeenCalledWith(
       "http://localhost:8787/v1/compress",

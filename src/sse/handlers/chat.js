@@ -27,6 +27,7 @@ import { updateProviderCredentials, checkAndRefreshToken } from "../services/tok
 import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { getKeyAccessContext, enforceKeyAccess, filterAdapterModels } from "../services/keyAccess.js";
+import { buildContextModeScope } from "@/lib/contextMode/scope.js";
 import { resolveSmartChoice } from "../services/systemoneRouter.js";
 
 /**
@@ -269,6 +270,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
 
   // Extract userAgent from request
   const userAgent = request?.headers?.get("user-agent") || "";
+  // Context Mode partitions its index by caller + conversation so entries never
+  // leak between API keys or sessions.
+  const contextScopeSession = resolveSessionIdentity({ headers: clientRawRequest?.headers, body });
+  const contextModeScope = buildContextModeScope(apiKey, contextScopeSession?.sessionId);
 
   // Try with available accounts (fallback on errors)
   const excludeConnectionIds = new Set();
@@ -327,7 +332,9 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       headroomCompressUserMessages: !!chatSettings.headroomCompressUserMessages,
       headroomTimeoutMs: chatSettings.headroomTimeoutMs,
       cavemanEnabled: !!chatSettings.cavemanEnabled,
-      cavemanLevel: chatSettings.cavemanLevel || "full",
+      cavemanLevel: chatSettings.cavemanLevel || "caveman",
+      contextModeEnabled: !!chatSettings.contextModeEnabled,
+      contextModeScope,
       ponytailEnabled: !!chatSettings.ponytailEnabled,
       ponytailLevel: chatSettings.ponytailLevel || "full",
       customPromptEnabled: !!chatSettings.customPromptEnabled,

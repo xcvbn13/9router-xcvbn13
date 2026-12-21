@@ -466,7 +466,7 @@ describe("system-inject fail-open", () => {
     const body = { messages: [{ role: ROLE.SYSTEM, content: "base" }] };
     injectCaveman(body, FORMATS.OPENAI, "full");
     const afterCaveman = body.messages[0].content;
-    expect(afterCaveman).toContain(CAVEMAN_PROMPTS.full.slice(0, 30));
+    expect(afterCaveman).toContain(CAVEMAN_PROMPTS.caveman.slice(0, 30));
     injectPonytail(body, FORMATS.OPENAI, "full");
     expect(body.messages[0].content).toContain(PONYTAIL_PROMPTS.full.slice(0, 30));
     expect(body.messages[0].content).toContain(afterCaveman);
