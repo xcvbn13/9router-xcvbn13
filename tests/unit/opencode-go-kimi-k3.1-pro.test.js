@@ -13,7 +13,7 @@ describe("OpenCode Go Kimi K3.1 Pro", () => {
   it("reports a 1M context window with always-on Kimi thinking", () => {
     expect(getCapabilitiesForModel("opencode-go", "kimi-k3.1-pro")).toMatchObject({
       vision: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false,
-      contextWindow: 1048576, maxOutput: 131072,
+      contextWindow: 1048576, maxOutput: 1048576,
     });
   });
 

@@ -449,8 +449,14 @@ export async function buildModelsList(kindFilter, options = {}) {
       // published no limits at all, which leaves a client to guess from the name —
       // and it guesses high (see the snake_case note on the per-provider path).
       const { contextWindow, maxOutput } = comboSeatLimits(combo, combosByName);
-      if (Number.isFinite(contextWindow)) entry.context_length = contextWindow;
-      if (Number.isFinite(maxOutput)) entry.max_completion_tokens = maxOutput;
+      if (Number.isFinite(contextWindow)) {
+        entry.context_length = contextWindow;
+        entry.max_input_tokens = contextWindow;
+      }
+      if (Number.isFinite(maxOutput)) {
+        entry.max_completion_tokens = maxOutput;
+        entry.max_output_tokens = maxOutput;
+      }
     }
     models.push(entry);
   }
@@ -650,8 +656,14 @@ export async function buildModelsList(kindFilter, options = {}) {
             if (!Number.isFinite(contextWindow)) contextWindow = fallback.contextWindow;
             if (!Number.isFinite(maxOutput)) maxOutput = fallback.maxOutput;
           }
-          if (Number.isFinite(contextWindow)) model.context_length = contextWindow;
-          if (Number.isFinite(maxOutput)) model.max_completion_tokens = maxOutput;
+          if (Number.isFinite(contextWindow)) {
+            model.context_length = contextWindow;
+            model.max_input_tokens = contextWindow;
+          }
+          if (Number.isFinite(maxOutput)) {
+            model.max_completion_tokens = maxOutput;
+            model.max_output_tokens = maxOutput;
+          }
           // Selectable reasoning levels (the set the dashboard picker shows) so clients
           // can build their effort selector from the gateway instead of keeping a
           // per-model table. Omitted when the model has no reasoning.

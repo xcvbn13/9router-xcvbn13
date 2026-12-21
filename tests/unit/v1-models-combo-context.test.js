@@ -50,7 +50,9 @@ describe("/v1/models combo limits", () => {
 
     expect(published).toMatchObject({
       context_length: 180000,
+      max_input_tokens: 180000,
       max_completion_tokens: 16000,
+      max_output_tokens: 16000,
       capabilities: { contextWindow: 180000, maxOutput: 16000 },
     });
   });
@@ -64,9 +66,32 @@ describe("/v1/models combo limits", () => {
 
     expect(outer).toMatchObject({
       context_length: 180000,
+      max_input_tokens: 180000,
       max_completion_tokens: 16000,
+      max_output_tokens: 16000,
       capabilities: { contextWindow: 180000, maxOutput: 16000 },
     });
+  });
+
+  it("takes the minimum output limit across combo members", async () => {
+    db.getProviderConnections.mockResolvedValue([
+      {
+        id: 1,
+        provider: "opencode-go",
+        isActive: true,
+        providerSpecificData: { enabledModels: ["mimo-v2.5", "kimi-k2.5"] },
+      },
+    ]);
+    db.getCombos.mockResolvedValue([
+      { name: "mixed-combo", models: ["ocg/mimo-v2.5", "ocg/kimi-k2.5"] },
+    ]);
+    setCatalogSource(null);
+    const models = await buildModelsList(["llm"]);
+    const combo = models.find((model) => model.id === "mixed-combo");
+
+    expect(combo.capabilities.maxOutput).toBe(131072);
+    expect(combo.max_completion_tokens).toBe(131072);
+    expect(combo.max_output_tokens).toBe(131072);
   });
 
   it("publishes Devin CLI's 200k limit for a dv combo seat", async () => {
