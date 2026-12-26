@@ -29,6 +29,7 @@ const EXTRA_BINS = IS_WIN
       `${process.env.APPDATA || ""}\\Python\\Python313\\Scripts`,
     ]
   : [
+      "/opt/headroom/bin",
       "/usr/local/bin",
       "/opt/homebrew/bin",
       "/Library/Frameworks/Python.framework/Versions/3.13/bin",
@@ -46,7 +47,8 @@ const MIN_VERSION = [3, 10];
 const HEADROOM_HEALTH_TIMEOUT_MS = 1500;
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
 
-export const DEFAULT_HEADROOM_URL = process.env.HEADROOM_URL || "http://localhost:8787";
+export const BUILTIN_HEADROOM_URL = "http://127.0.0.1:8787";
+export const DEFAULT_HEADROOM_URL = process.env.HEADROOM_URL || BUILTIN_HEADROOM_URL;
 
 // Detect whether the headroom CLI is installed and where its binary lives.
 export function findHeadroomBinary() {

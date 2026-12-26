@@ -105,6 +105,12 @@ async function runHeavyStartup() {
     autoStartMitm(settings);
   }
 
+  if (settings.headroomEnabled) {
+    import("@/lib/headroom/lifecycle")
+      .then(({ ensureHeadroomStarted }) => ensureHeadroomStarted(settings))
+      .catch((e) => console.log("[InitApp] Headroom autostart failed:", e.message));
+  }
+
   configureTunnelMonitoring(settings);
 
   if (hasQuotaAutoPingEnabled(settings)) {

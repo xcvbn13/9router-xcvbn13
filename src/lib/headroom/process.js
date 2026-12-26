@@ -42,17 +42,28 @@ export function getManagedPid() {
   return pid && isPidAlive(pid) ? pid : null;
 }
 
-// Build proxy CLI flags for the active compression extras. `[code]` (AST
-// compression) is off by default in headroom → pass --code-aware to turn it on;
-// `[ml]` (Kompress) is on by default → pass --disable-kompress to turn it off.
-function extrasProxyArgs({ codeAware, kompress } = {}) {
+export const HEADROOM_MODES = ["cache", "token"];
+export const HEADROOM_SAVINGS_PROFILES = ["coding", "balanced", "agent-90", "general"];
+
+// Built-in Headroom proxy flags. Upstream reads some knobs from env; mode and
+// target ratio are CLI flags, savings profile is env-only.
+export function buildHeadroomProxyArgs({ codeAware = false, kompress = true, mode, targetRatio } = {}) {
   const args = [];
+  if (HEADROOM_MODES.includes(mode)) args.push("--mode", mode);
+  const ratio = targetRatio === "" || targetRatio == null ? NaN : Number(targetRatio);
+  if (Number.isFinite(ratio) && ratio > 0 && ratio < 1) args.push("--target-ratio", String(ratio));
   if (codeAware) args.push("--code-aware");
   if (kompress === false) args.push("--disable-kompress");
   return args;
 }
 
-export async function startHeadroomProxy({ port = DEFAULT_PORT, codeAware = false, kompress = true } = {}) {
+export function buildHeadroomProxyEnv({ savingsProfile } = {}) {
+  return HEADROOM_SAVINGS_PROFILES.includes(savingsProfile)
+    ? { HEADROOM_SAVINGS_PROFILE: savingsProfile }
+    : {};
+}
+
+export async function startHeadroomProxy({ port = DEFAULT_PORT, codeAware = false, kompress = true, mode = "cache", savingsProfile = "coding", targetRatio = "" } = {}) {
   const safePort = Number(port) > 0 && Number(port) < 65536 ? Number(port) : DEFAULT_PORT;
   const binary = findHeadroomBinary();
   if (!binary) {
@@ -68,12 +79,12 @@ export async function startHeadroomProxy({ port = DEFAULT_PORT, codeAware = fals
   // spawn stdio requires fd numbers, not WriteStream objects.
   const outFd = fs.openSync(LOG_FILE, "a");
 
-  const args = ["proxy", "--port", String(safePort), ...extrasProxyArgs({ codeAware, kompress })];
+  const args = ["proxy", "--port", String(safePort), ...buildHeadroomProxyArgs({ codeAware, kompress, mode, targetRatio })];
   const child = spawn(binary, args, {
     stdio: ["ignore", outFd, outFd],
     detached: true,
     windowsHide: true,
-    env: { ...process.env },
+    env: { ...process.env, ...buildHeadroomProxyEnv({ savingsProfile }) },
   });
 
   if (!child.pid) {

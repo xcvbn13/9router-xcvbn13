@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Card, Button, Input, Modal, Toggle, ConfirmModal } from "@/shared/components";
+import { Card, Button, Input, Modal, Toggle, ConfirmModal, Select } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { getCurrentLocale, onLocaleChange } from "@/i18n/runtime";
 import {
@@ -15,8 +15,11 @@ export default function TokenSaverClient() {
   const [contextModeEnabled, setContextModeEnabled] = useState(false);
   const [contextModeStats, setContextModeStats] = useState(null);
   const [headroomEnabled, setHeadroomEnabled] = useState(false);
-  const [headroomUrl, setHeadroomUrl] = useState("http://localhost:8787");
   const [headroomTimeoutMs, setHeadroomTimeoutMs] = useState(3000);
+  const [headroomMode, setHeadroomMode] = useState("cache");
+  const [headroomSavingsProfile, setHeadroomSavingsProfile] = useState("coding");
+  const [headroomTargetRatio, setHeadroomTargetRatio] = useState("");
+  const [headroomCompressUserMessages, setHeadroomCompressUserMessages] = useState(false);
   const [headroomStatus, setHeadroomStatus] = useState({
     installed: false,
     running: false,
@@ -128,18 +131,15 @@ export default function TokenSaverClient() {
     patchSetting({ cavemanEnabled: value });
   };
 
-  const handleHeadroomEnabled = (value) => {
-    const nextUrl = headroomUrl.trim() || "http://localhost:8787";
-    setHeadroomUrl(nextUrl);
+  const handleHeadroomEnabled = async (value) => {
     setHeadroomEnabled(value);
-    patchSetting({ headroomEnabled: value, headroomUrl: nextUrl });
+    await patchSetting({ headroomEnabled: value });
+    await refreshHeadroomStatus();
   };
 
-  const handleHeadroomUrlBlur = async () => {
-    const next = headroomUrl.trim() || "http://localhost:8787";
-    setHeadroomUrl(next);
-    await patchSetting({ headroomUrl: next });
-    refreshHeadroomStatus();
+  const saveHeadroomOption = async (patch) => {
+    await patchSetting(patch);
+    await refreshHeadroomStatus();
   };
 
   const refreshHeadroomStatus = useCallback(async () => {
@@ -456,8 +456,11 @@ export default function TokenSaverClient() {
           setContextModeEnabled(!!data.contextModeEnabled);
           if (data.contextModeEnabled) refreshContextModeStats();
           setHeadroomEnabled(!!data.headroomEnabled);
-          setHeadroomUrl(data.headroomUrl || "http://localhost:8787");
           if (typeof data.headroomTimeoutMs === "number") setHeadroomTimeoutMs(data.headroomTimeoutMs);
+          setHeadroomMode(data.headroomMode === "token" ? "token" : "cache");
+          setHeadroomSavingsProfile(data.headroomSavingsProfile || "coding");
+          setHeadroomTargetRatio(data.headroomTargetRatio == null ? "" : String(data.headroomTargetRatio));
+          setHeadroomCompressUserMessages(!!data.headroomCompressUserMessages);
           setCodeAware(data.headroomCodeAware === true);
           setKompress(data.headroomKompress !== false);
           setCavemanEnabled(!!data.cavemanEnabled);
@@ -933,19 +936,72 @@ export default function TokenSaverClient() {
               Open Headroom Dashboard
             </a>
           )}
+          <div className="rounded border border-border px-3 py-2 text-xs text-text-muted">
+            Runs inside 9Router at{" "}
+            <code className="font-mono">{headroomStatus.url || "http://127.0.0.1:8787"}</code>.
+            No separate deployment or URL config needed.
+          </div>
+          <Select
+            label="Compression mode"
+            value={headroomMode}
+            onChange={(e) => {
+              const value = e.target.value;
+              setHeadroomMode(value);
+              saveHeadroomOption({ headroomMode: value });
+            }}
+            options={[
+              { value: "cache", label: "Cache-friendly (default)" },
+              { value: "token", label: "Max compression" },
+            ]}
+            hint="Cache keeps prior turns stable for provider prefix cache; token rewrites them for maximum savings."
+          />
+          <Select
+            label="Savings profile"
+            value={headroomSavingsProfile}
+            onChange={(e) => {
+              const value = e.target.value;
+              setHeadroomSavingsProfile(value);
+              saveHeadroomOption({ headroomSavingsProfile: value });
+            }}
+            options={[
+              { value: "coding", label: "Coding (default)" },
+              { value: "balanced", label: "Balanced" },
+              { value: "agent-90", label: "Agent 90%" },
+              { value: "general", label: "General" },
+            ]}
+          />
           <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium">Proxy URL</p>
+            <p className="text-sm font-medium">Target keep-ratio (optional)</p>
             <Input
-              value={headroomUrl}
-              onChange={(e) => setHeadroomUrl(e.target.value)}
-              onBlur={handleHeadroomUrlBlur}
-              placeholder="http://localhost:8787"
+              value={headroomTargetRatio}
+              onChange={(e) => setHeadroomTargetRatio(e.target.value)}
+              onBlur={() => {
+                const raw = String(headroomTargetRatio).trim();
+                const num = Number(raw);
+                const next = raw !== "" && Number.isFinite(num) && num > 0 && num < 1 ? raw : "";
+                setHeadroomTargetRatio(next);
+                saveHeadroomOption({ headroomTargetRatio: next });
+              }}
+              placeholder="auto"
               className="font-mono text-sm"
             />
             <p className="text-xs text-text-muted">
-              Use a local proxy for Start/Stop, or an external Docker sidecar
-              like http://headroom:8787.
+              0-1. Lower is more aggressive (0.4 keeps ~40% of tokens). Empty lets Headroom decide.
             </p>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium">Compress user messages</p>
+              <p className="text-xs text-text-muted">Also compress user turns, not only prior assistant/tool context.</p>
+            </div>
+            <Toggle
+              checked={headroomCompressUserMessages}
+              onChange={() => {
+                const next = !headroomCompressUserMessages;
+                setHeadroomCompressUserMessages(next);
+                patchSetting({ headroomCompressUserMessages: next });
+              }}
+            />
           </div>
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium">Timeout (ms)</p>
@@ -987,8 +1043,8 @@ export default function TokenSaverClient() {
             </p>
           ) : !headroomStatus.python ? (
             <p className="text-sm text-warning">
-              Python ≥ 3.10 required for local managed mode. Install Python
-              first, or use an external proxy URL.
+              Python ≥ 3.11 required for the built-in proxy. Install Python
+              first, or set HEADROOM_URL to an external proxy.
             </p>
           ) : (
             <div className="flex flex-col gap-1">

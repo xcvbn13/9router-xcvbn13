@@ -572,32 +572,19 @@ With RTK:    28K tokens sent to LLM   (40% saved · same context · same answer)
 
 ### 🧠 Headroom Token Saver
 
-Headroom is optional and runs separately. 9Router calls Headroom's local `/v1/compress` endpoint, then keeps normal routing, fallback, auth, and usage tracking:
+Headroom runs built-in with 9Router: enabling it starts the local `/v1/compress` proxy automatically, then normal routing, fallback, auth, and usage tracking continue as usual:
 
 ```
-Client → 9Router → Headroom /v1/compress → 9Router → provider
+Client → 9Router → built-in Headroom /v1/compress → 9Router → provider
 ```
 
-Local setup:
+Docker image already ships `headroom-ai[proxy]`; no separate service or URL config. For a non-Docker local run, install it once:
 
 ```bash
 pip install "headroom-ai[proxy]"
-headroom proxy --port 8787
 ```
 
-Enable in Dashboard → Endpoint → Token Saver → Headroom. Default URL: `http://localhost:8787`.
-
-Docker examples:
-
-```bash
-# Headroom service in same Docker network
-http://headroom:8787
-
-# Headroom running on host machine
-http://host.docker.internal:8787
-```
-
-If Headroom is down or returns an error, 9Router fails open and sends the original request.
+Enable in Dashboard → Endpoint → Token Saver → Headroom. Mode, savings profile, target keep-ratio, timeout, and compression extras are configured in the Headroom modal. If Headroom is down or returns an error, 9Router fails open and sends the original request.
 
 ### 🐴 Ponytail (Lazy Senior Dev)
 

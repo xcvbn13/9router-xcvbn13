@@ -96,6 +96,27 @@ export async function PATCH(request) {
       resetComboRotation();
     }
 
+    // Built-in Headroom lifecycle: enable starts it, config changes restart it,
+    // disabling stops the managed child. Failures never fail the settings save.
+    const headroomConfigKeys = ["headroomMode", "headroomSavingsProfile", "headroomTargetRatio", "headroomEnabled"];
+    if (headroomConfigKeys.some((k) => Object.prototype.hasOwnProperty.call(body, k))) {
+      try {
+        const { getManagedPid, restartHeadroomProxy, stopHeadroomProxy } = await import("@/lib/headroom/process");
+        const { ensureHeadroomStarted, headroomOptionsFromSettings } = await import("@/lib/headroom/lifecycle");
+        if (body.headroomEnabled === false) {
+          stopHeadroomProxy();
+        } else if (settings.headroomEnabled) {
+          if (getManagedPid()) {
+            await restartHeadroomProxy(headroomOptionsFromSettings(settings));
+          } else {
+            await ensureHeadroomStarted(settings);
+          }
+        }
+      } catch (error) {
+        console.warn("[Headroom] auto lifecycle failed:", error.message);
+      }
+    }
+
     if (
       Object.prototype.hasOwnProperty.call(body, "claudeAutoPing") ||
       Object.prototype.hasOwnProperty.call(body, "codexAutoPing")

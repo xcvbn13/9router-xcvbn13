@@ -64,33 +64,13 @@ docker run -d \
   decolua/9router:latest
 ```
 
-## Optional Headroom sidecar
+## Built-in Headroom Token Saver
 
-The 9Router image does not bundle Python or Headroom. To use Headroom in Docker, run it as a separate service and point 9Router at that proxy:
+The 9Router image bundles `headroom-ai[proxy]` (installed in `/opt/headroom`) and runs the Headroom proxy inside the same container on `127.0.0.1:8787`. No sidecar, domain, or `HEADROOM_URL` config is needed.
 
-```yaml
-services:
-  9router:
-    image: decolua/9router:latest
-    ports:
-      - "20128:20128"
-    volumes:
-      - "$HOME/.9router:/app/data"
-    environment:
-      DATA_DIR: /app/data
-      HEADROOM_URL: http://headroom:8787
-    depends_on:
-      - headroom
+In the dashboard, open `Endpoint` → `Token Saver` → `Headroom`, enable it, and configure mode, savings profile, target keep-ratio, timeout, and compression extras there. Enable starts the built-in proxy; disabling stops it.
 
-  headroom:
-    image: ghcr.io/chopratejas/headroom:latest
-    ports:
-      - "8787:8787"
-```
-
-In the dashboard, open `Endpoint` → `Token Saver` → `Headroom`, confirm the URL is `http://headroom:8787`, recheck status, then enable Headroom.
-
-If Headroom runs on the Docker host instead of as a sidecar, use `http://host.docker.internal:8787` on macOS/Windows. On Linux, add `--add-host=host.docker.internal:host-gateway` or the equivalent compose `extra_hosts` entry.
+If you explicitly set `HEADROOM_URL`, 9Router uses that external proxy instead and will not manage its lifecycle.
 
 ## Update to latest
 

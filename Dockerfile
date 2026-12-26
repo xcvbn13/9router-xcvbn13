@@ -1,23 +1,18 @@
 # syntax=docker/dockerfile:1.7
-ARG NODE_IMAGE=node:22.23.4-alpine
-ARG ALPINE_MIRROR=dl-cdn.alpinelinux.org
+ARG NODE_IMAGE=node:22.23.4-bookworm-slim
+ARG HEADROOM_VERSION=0.46.0
 ARG NPM_REGISTRY=https://registry.npmjs.org/
 ARG APP_VERSION=unknown
 
 FROM ${NODE_IMAGE} AS base
-ARG ALPINE_MIRROR
 WORKDIR /app
-
-# Use the official Alpine mirror by default. A repository variable/build arg can
-# override it for environments that require a regional mirror.
-RUN if [ "$ALPINE_MIRROR" != "dl-cdn.alpinelinux.org" ]; then \
-      sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; \
-    fi
 
 FROM base AS builder
 ARG NPM_REGISTRY
 
-RUN apk add --no-cache python3 make g++ linux-headers
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 make g++ \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY package.json ./
 RUN --mount=type=cache,target=/root/.npm \
@@ -54,13 +49,9 @@ RUN --mount=type=cache,target=/root/.npm \
       wreq-js playwright-core pg
 
 FROM ${NODE_IMAGE} AS runner
-ARG ALPINE_MIRROR
+ARG HEADROOM_VERSION
 ARG APP_VERSION
 WORKDIR /app
-
-RUN if [ "$ALPINE_MIRROR" != "dl-cdn.alpinelinux.org" ]; then \
-      sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; \
-    fi
 
 LABEL org.opencontainers.image.title="9router" \
       org.opencontainers.image.version="${APP_VERSION}"
@@ -70,6 +61,18 @@ ENV PORT=20128
 ENV HOSTNAME=0.0.0.0
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV DATA_DIR=/app/data
+
+# Built-in Headroom Token Saver: the wheel needs glibc, so this image is
+# Debian-based. Install headroom-ai in a node-owned venv so the Token Saver
+# extras toggles (pip install/uninstall) keep working without a sidecar.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates ffmpeg gosu python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/headroom \
+    && /opt/headroom/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/headroom/bin/pip install --no-cache-dir "headroom-ai[proxy]==${HEADROOM_VERSION}" \
+    && chown -R node:node /opt/headroom
+ENV PATH="/opt/headroom/bin:${PATH}"
 
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/static ./.next/static
@@ -95,10 +98,7 @@ RUN mkdir -p /app/data && chown -R node:node /app && \
   mkdir -p /app/data-home && chown node:node /app/data-home && \
   ln -sf /app/data-home /root/.9router 2>/dev/null || true
 
-# Avoid a full distribution upgrade in the runtime image. It makes builds less
-# reproducible and is unrelated to installing the runtime entrypoint helper.
-RUN apk add --no-cache su-exec ffmpeg && \
-  printf '#!/bin/sh\nchown -R node:node /app/data /app/data-home 2>/dev/null\nexec su-exec node "$@"\n' > /entrypoint.sh && \
+RUN printf '#!/bin/sh\nchown -R node:node /app/data /app/data-home 2>/dev/null\nexec gosu node "$@"\n' > /entrypoint.sh && \
   chmod +x /entrypoint.sh
 
 EXPOSE 20128
