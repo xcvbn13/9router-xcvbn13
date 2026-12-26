@@ -311,11 +311,11 @@ export default function TokenSaverClient() {
 
   const handleInstallExtras = useCallback(() => {
     if (pendingExtras.length === 0) return;
-    // Warn about the heavy ~1GB torch download before installing [ml].
+    // Warn about the heavy ML download (CPU torch + transformers) before installing [ml].
     if (pendingExtras.includes("ml")) {
       setExtrasConfirm({
         title: "Install [ml]",
-        message: "[ml] downloads ~1 GB (torch + huggingface-hub). Continue?",
+        message: "[ml] downloads ~500 MB (CPU torch + transformers) and loads the Kompress-v2 model. Continue?",
         confirmText: "Install",
         variant: "primary",
         onConfirm: installExtrasConfirmed,
@@ -623,7 +623,7 @@ export default function TokenSaverClient() {
                 const extraTitle =
                   extra === "code"
                     ? "tree-sitter AST compression for code responses"
-                    : "Kompress-v2 HF model for prose/agentic traces (~+1GB)";
+                    : "Kompress-v2 HF model for prose/agentic traces (~500 MB: CPU torch + transformers)";
 
                 if (installed) {
                   const active = extra === "code" ? codeAware : kompress;
@@ -704,7 +704,7 @@ export default function TokenSaverClient() {
               <code>[code]</code> enables AST compression
               (Python/JS/TS/Go/Rust/Java/C/C++/Perl). Adding <code>[ml]</code>{" "}
               enables the Kompress-v2 HF model for prose/agentic traces but
-              adds ~1 GB (torch + huggingface-hub).
+              adds ~500 MB (CPU torch + transformers).
             </p>
           </div>
         )}

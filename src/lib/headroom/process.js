@@ -195,6 +195,34 @@ export function getHeadroomLogTail(maxLines = 200) {
   } catch { return ""; }
 }
 
+// Run one pip command as the headroom venv python, appending its output to
+// headroom/install.log for live polling. Parent fd is closed exactly once.
+function runHeadroomPip(py, args, { truncate = true } = {}) {
+  ensureDir();
+  const outFd = fs.openSync(INSTALL_LOG_FILE, truncate ? "w" : "a");
+  const child = spawn(py, ["-m", "pip", ...args], {
+    stdio: ["ignore", outFd, outFd],
+    windowsHide: true,
+    env: { ...process.env, PIP_NO_INPUT: "1", PIP_DISABLE_PIP_VERSION_CHECK: "1" },
+  });
+  if (!child.pid) {
+    closeFdQuietly(outFd);
+    return Promise.reject(new Error("Failed to spawn pip"));
+  }
+  closeFdQuietly(outFd);
+  return new Promise((resolve, reject) => {
+    child.once("error", (e) => reject(e));
+    child.once("exit", (code) => {
+      if (code === 0) resolve();
+      else {
+        const err = new Error(`pip exited with code=${code} — see headroom/install.log`);
+        err.code = "INSTALL_FAILED";
+        reject(err);
+      }
+    });
+  });
+}
+
 // Install (or upgrade) headroom-ai with the requested compression extras.
 // `extras` is a whitelist from HEADROOM_COMPRESSION_EXTRAS — anything else
 // is rejected to keep the install surface predictable. Always installs the
@@ -218,31 +246,26 @@ export async function installHeadroomExtras(extras = []) {
   // ['proxy', ...requested]. No shell interpolation.
   const extrasList = ["proxy", ...requested].join(",");
   const spec = `headroom-ai[${extrasList}]`;
-  const args = ["-m", "pip", "install", "--upgrade", spec];
 
-  ensureDir();
-  // Truncate ("w") so the log reflects only the current install for live progress.
-  const outFd = fs.openSync(INSTALL_LOG_FILE, "w");
-  const child = spawn(py, args, {
-    stdio: ["ignore", outFd, outFd],
-    windowsHide: true,
-    env: { ...process.env },
-  });
+  // [ml] on Linux pulls torch; PyPI's Linux torch drags the multi-GB CUDA
+  // stack. Install the CPU wheel first from PyTorch's CPU index (satisfies
+  // headroom's torch>= pin), so the main install below keeps it instead of
+  // downloading CUDA/cuDNN/nccl.
+  if (requested.includes("ml") && process.platform === "linux") {
+    await runHeadroomPip(py, [
+      "install",
+      "--no-cache-dir",
+      "--upgrade",
+      "--index-url", "https://download.pytorch.org/whl/cpu",
+      "torch",
+    ], { truncate: true });
+    await runHeadroomPip(py, ["install", "--no-cache-dir", "--upgrade", spec], { truncate: false });
+  } else {
+    await runHeadroomPip(py, ["install", "--no-cache-dir", "--upgrade", spec], { truncate: true });
+  }
 
-  return new Promise((resolve, reject) => {
-    child.once("error", (e) => { closeFdQuietly(outFd); reject(e); });
-    child.once("exit", (code) => {
-      closeFdQuietly(outFd);
-      if (code === 0) {
-        const status = getInstalledHeadroomExtras(py);
-        resolve({ success: true, code, spec, extras: requested, ...status });
-      } else {
-        const err = new Error(`pip install exited with code=${code} — see headroom/install.log`);
-        err.code = "INSTALL_FAILED";
-        reject(err);
-      }
-    });
-  });
+  const status = getInstalledHeadroomExtras(py);
+  return { success: true, code: 0, spec, extras: requested, ...status };
 }
 
 // Uninstall the marker packages that back a single extra (e.g. `ml` → torch,
@@ -261,30 +284,14 @@ export async function uninstallHeadroomExtras(extras = []) {
     err.code = "INVALID_EXTRAS";
     throw err;
   }
-  const args = ["-m", "pip", "uninstall", "-y", ...pkgs];
-
-  ensureDir();
-  const outFd = fs.openSync(INSTALL_LOG_FILE, "w");
-  const child = spawn(py, args, {
-    stdio: ["ignore", outFd, outFd],
-    windowsHide: true,
-    env: { ...process.env },
-  });
-
-  return new Promise((resolve, reject) => {
-    child.once("error", (e) => { closeFdQuietly(outFd); reject(e); });
-    child.once("exit", (code) => {
-      closeFdQuietly(outFd);
-      if (code === 0) {
-        const status = getInstalledHeadroomExtras(py);
-        resolve({ success: true, code, removed: pkgs, extras: requested, ...status });
-      } else {
-        const err = new Error(`pip uninstall exited with code=${code} — see headroom/install.log`);
-        err.code = "UNINSTALL_FAILED";
-        reject(err);
-      }
-    });
-  });
+  try {
+    await runHeadroomPip(py, ["uninstall", "-y", ...pkgs], { truncate: true });
+  } catch (err) {
+    err.code = "UNINSTALL_FAILED";
+    throw err;
+  }
+  const status = getInstalledHeadroomExtras(py);
+  return { success: true, code: 0, removed: pkgs, extras: requested, ...status };
 }
 
 // Read the tail of the install/uninstall log for live progress in the UI.
