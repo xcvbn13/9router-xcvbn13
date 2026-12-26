@@ -31,6 +31,16 @@ function clearPid() {
   try { if (fs.existsSync(PID_FILE)) fs.unlinkSync(PID_FILE); } catch { /* ignore */ }
 }
 
+function clearPidIf(pid) {
+  try {
+    if (parseInt(fs.readFileSync(PID_FILE, "utf8"), 10) === pid) fs.unlinkSync(PID_FILE);
+  } catch { /* ignore */ }
+}
+
+function closeFdQuietly(fd) {
+  try { fs.closeSync(fd); } catch { /* already closed */ }
+}
+
 // process.kill throws if pid is dead — use this to probe.
 export function isPidAlive(pid) {
   if (!pid || typeof pid !== "number") return false;
@@ -39,7 +49,14 @@ export function isPidAlive(pid) {
 
 export function getManagedPid() {
   const pid = readPid();
-  return pid && isPidAlive(pid) ? pid : null;
+  if (!pid || !isPidAlive(pid)) return null;
+  // PID files survive container restarts and pid reuse; on Linux confirm the
+  // process is actually headroom before treating it as our managed child.
+  try {
+    const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").toLowerCase();
+    if (cmdline && !cmdline.includes("headroom")) return null;
+  } catch { /* non-Linux: fall back to liveness only */ }
+  return pid;
 }
 
 export const HEADROOM_MODES = ["cache", "token"];
@@ -88,12 +105,16 @@ export async function startHeadroomProxy({ port = DEFAULT_PORT, codeAware = fals
   });
 
   if (!child.pid) {
-    fs.closeSync(outFd);
+    closeFdQuietly(outFd);
     const err = new Error("Failed to spawn headroom proxy");
     err.code = "SPAWN_FAILED";
     throw err;
   }
 
+  // Parent fd is only needed for spawn(); the child has its own dup after
+  // fork. Close exactly once here — closing again in the exit handler or after
+  // startup raised EBADF and crashed the Next process.
+  closeFdQuietly(outFd);
   child.unref();
   writePid(child.pid);
 
@@ -101,21 +122,26 @@ export async function startHeadroomProxy({ port = DEFAULT_PORT, codeAware = fals
   await new Promise((resolve, reject) => {
     const startupTimer = setTimeout(() => {
       if (isPidAlive(child.pid)) resolve();
-      else reject(new Error("headroom proxy exited during startup — see proxy.log"));
+      else {
+        clearPidIf(child.pid);
+        reject(new Error("headroom proxy exited during startup — see proxy.log"));
+      }
     }, STARTUP_TIMEOUT_MS);
 
-    child.once("exit", (code) => {
+    child.once("error", (err) => {
       clearTimeout(startupTimer);
-      clearPid();
-      fs.closeSync(outFd);
-      const e = new Error(`headroom proxy exited early (code=${code}) — see proxy.log`);
+      clearPidIf(child.pid);
+      reject(err);
+    });
+
+    child.once("exit", (code, signal) => {
+      clearTimeout(startupTimer);
+      clearPidIf(child.pid);
+      const e = new Error(`headroom proxy exited early (code=${code}, signal=${signal}) — see proxy.log`);
       e.code = "EARLY_EXIT";
       reject(e);
     });
   });
-
-  // Close parent's copy of the fd; child retains its own after unref.
-  fs.closeSync(outFd);
 
   return { pid: child.pid, alreadyRunning: false };
 }
@@ -204,9 +230,9 @@ export async function installHeadroomExtras(extras = []) {
   });
 
   return new Promise((resolve, reject) => {
-    child.once("error", (e) => { fs.closeSync(outFd); reject(e); });
+    child.once("error", (e) => { closeFdQuietly(outFd); reject(e); });
     child.once("exit", (code) => {
-      fs.closeSync(outFd);
+      closeFdQuietly(outFd);
       if (code === 0) {
         const status = getInstalledHeadroomExtras(py);
         resolve({ success: true, code, spec, extras: requested, ...status });
@@ -246,9 +272,9 @@ export async function uninstallHeadroomExtras(extras = []) {
   });
 
   return new Promise((resolve, reject) => {
-    child.once("error", (e) => { fs.closeSync(outFd); reject(e); });
+    child.once("error", (e) => { closeFdQuietly(outFd); reject(e); });
     child.once("exit", (code) => {
-      fs.closeSync(outFd);
+      closeFdQuietly(outFd);
       if (code === 0) {
         const status = getInstalledHeadroomExtras(py);
         resolve({ success: true, code, removed: pkgs, extras: requested, ...status });
